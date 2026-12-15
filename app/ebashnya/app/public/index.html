@@ -12070,7 +12070,7 @@ function renderPath(){
   </div>
   <h2>Браузерная MMORPG</h2>
   <div class="panel px"><p class="note" style="text-align:left;margin:0 0 8px">Открой тот же персонаж в большом двумерном мире: один Telegram-аккаунт, один прогресс.</p>
-    <button class="btn ember" type="button" data-act="mmo-open">Открыть браузерную игру</button>
+    <div class="row2"><button class="btn ember" type="button" data-act="mmo-open">Открыть сайт</button><button class="btn" type="button" data-act="mmo-scan">Сканировать QR</button></div>
   </div>
   `+friendsSection()+partnerSection();
 }
@@ -13391,6 +13391,7 @@ document.addEventListener('click',ev=>{
   if(BAG_ACTS.has(a)&&towerLocked(a)){if((a==='sell'||a==='dismantle')){const it=S.inv.find(x=>x.uid===uid);if(it&&isEq(it)){toast('Надетую вещь можно продать после боя — сейчас только то, что в сумке',null);return;}}}
   else if((LOCKED_ACTS.has(a)||POWER_ACTS.has(a))&&towerLocked(a)){towerLockMsg();return;}
   switch(a){
+    case'mmo-scan':{mmoScanQr();break;}
     case'mmo-open':{const url=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');if(!url){toast('Браузерная MMORPG ещё не настроена',null);break;}try{window.open(url,'_blank','noopener');}catch(e){location.href=url;}break;}
     case'close':closeModal();break;
     case'item':{const itx=S.inv.find(x=>x.uid===uid);
@@ -13652,6 +13653,11 @@ $('btnAuto').addEventListener('click',ev=>{SFX.init();SFX.play('click');if(ev.ta
 $('btnStars').addEventListener('click',()=>{SFX.init();SFX.play('click');starsModal();starsRefresh().then(starsModalSync);});
 $('btnGear').addEventListener('click',()=>{SFX.init();SFX.play('click');gearModal();});
 
+/* ---- браузерная MMORPG: сканирование и подтверждение привязки ---- */
+function mmoExtractCode(text){text=String(text||'').trim();let code='';try{const p=JSON.parse(text);code=String(p.code||p.token||'');}catch(e){}if(!code){try{const u=new URL(text);code=new URLSearchParams(u.search).get('startapp')||'';if(code.startsWith('mmo_'))code=code.slice(4);}catch(e){}}if(!code){const m=text.match(/(?:^|[?&]startapp=)(mmo_[A-Za-z0-9_-]+|[A-Za-z0-9_-]{20,})/);code=m?(m[1].startsWith('mmo_')?m[1].slice(4):m[1]):text;}return /^[A-Za-z0-9_-]+$/.test(code)?code:'';}
+async function mmoConfirmCode(code){const MMO=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');const W=window.Telegram&&window.Telegram.WebApp;if(!MMO||!W||!W.initData)return toast('Откройте Mini App из Telegram',null);toast('Подключаем персонажа…',null);try{const r=await fetch(MMO+'/api/link/confirm',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-Init-Data':W.initData},body:JSON.stringify({initData:W.initData,code})});const d=await r.json();if(d&&d.ok)toast('Персонаж подключён к браузерной игре',UI.check);else toast(d&&d.error==='Link expired or already used'?'QR истёк или уже использован':'Не удалось подтвердить привязку',null);}catch(e){toast('Сервер MMORPG недоступен',null);}}
+async function mmoFallbackCamera(){if(!window.BarcodeDetector||!navigator.mediaDevices?.getUserMedia){toast('Камера недоступна. Используйте сканер Telegram',null);return;}const detector=new BarcodeDetector({formats:['qr_code']});const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});const old=document.getElementById('mmoCam');if(old)old.remove();const box=document.createElement('div');box.id='mmoCam';box.style.cssText='position:fixed;inset:0;z-index:200;background:#0f0c17;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px';box.innerHTML='<b style="color:var(--gold);margin-bottom:10px">Сканируй QR MMORPG</b><video autoplay playsinline muted style="width:min(92vw,420px);aspect-ratio:1;object-fit:cover;border:3px solid var(--gold);background:#000"></video><button class="btn" style="margin-top:12px" id="mmoCamClose">Отмена</button>';document.body.appendChild(box);const video=box.querySelector('video');video.srcObject=stream;let stopped=false;const stop=()=>{stopped=true;stream.getTracks().forEach(t=>t.stop());box.remove();};box.querySelector('#mmoCamClose').onclick=stop;await video.play();const tick=async()=>{if(stopped)return;try{const found=await detector.detect(video);if(found.length){const code=mmoExtractCode(found[0].rawValue);if(code){stop();await mmoConfirmCode(code);return;}}}catch(e){}requestAnimationFrame(tick);};tick();}
+function mmoScanQr(){const W=window.Telegram&&window.Telegram.WebApp;if(W&&typeof W.scanQrPopup==='function'){try{W.scanQrPopup({text:'Наведи камеру на QR браузерной игры'},text=>{if(!text)return true;const code=mmoExtractCode(text);if(code)mmoConfirmCode(code);else toast('Это не QR привязки MMORPG',null);return true;});return;}catch(e){}}mmoFallbackCamera().catch(()=>toast('Не удалось открыть камеру',null));}
 /* ---- boot ---- */
 function notifyOnboard(){
   if(!window.EmberNet||!EmberNet.tg||!S)return;const W=window.Telegram&&window.Telegram.WebApp,u=(W&&W.initDataUnsafe||{}).user||{};

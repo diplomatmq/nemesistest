@@ -9,7 +9,8 @@ docker compose -f docker-compose.yml up -d postgres redis miniapp
 docker compose -f docker-compose.mmorpg-test.yml up -d --build mmorpg
 ```
 
-Откройте `http://localhost:8080`.
+Публичный тестовый адрес: `https://test.ebashnya.win/mmo`.
+Прямой локальный адрес `http://localhost:9999` используется только для разработки.
 
 ## Управление
 

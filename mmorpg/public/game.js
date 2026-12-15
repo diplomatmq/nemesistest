@@ -19,6 +19,7 @@ let polling = null;
 const keys = new Set();
 let lastFrame = performance.now();
 let virtualMove = { dx: 0, dy: 0 };
+const mmoBase = location.pathname.startsWith('/mmo') ? '/mmo' : '';
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -34,7 +35,7 @@ resize();
 async function startLink() {
   status.textContent = 'Создаём QR-сессию…';
   try {
-    const response = await fetch('/api/link/start', { method: 'POST' });
+    const response = await fetch(`${mmoBase}/api/link/start`, { method: 'POST' });
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || 'Не удалось создать QR');
     linkId = data.linkId;
@@ -48,7 +49,7 @@ async function startLink() {
 
 async function checkLink() {
   if (!linkId) return;
-  const response = await fetch(`/api/link/status?id=${encodeURIComponent(linkId)}`);
+  const response = await fetch(`${mmoBase}/api/link/status?id=${encodeURIComponent(linkId)}`);
   const data = await response.json();
   if (data.state === 'confirmed') {
     clearInterval(polling);
@@ -61,7 +62,7 @@ async function checkLink() {
 }
 
 async function initGame() {
-  const characterResponse = await fetch('/api/character');
+  const characterResponse = await fetch(`${mmoBase}/api/character`);
   if (characterResponse.status === 401) {
     linkPanel.classList.remove('hidden');
     return startLink();
@@ -128,7 +129,7 @@ function renderBagPanel() {
 
 function connect() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  socket = new WebSocket(`${protocol}//${location.host}/ws`);
+  socket = new WebSocket(`${protocol}//${location.host}${mmoBase}/ws`);
   socket.addEventListener('message', event => {
     const message = JSON.parse(event.data);
     if (message.type === 'welcome') {

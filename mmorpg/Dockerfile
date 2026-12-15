@@ -8,5 +8,5 @@ COPY public ./public
 COPY migrations ./migrations
 
 ENV NODE_ENV=production
-EXPOSE 8080
+EXPOSE 9999
 CMD ["node", "src/server.js"]

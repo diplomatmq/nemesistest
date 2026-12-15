@@ -3,3 +3,14 @@ ebashnya.win {
 	encode gzip
 	reverse_proxy 127.0.0.1:8090
 }
+
+test.ebashnya.win {
+	encode gzip
+	handle /mmo* {
+		uri strip_prefix /mmo
+		reverse_proxy 127.0.0.1:9999
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8090
+	}
+}

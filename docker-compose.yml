@@ -114,7 +114,8 @@ services:
       CHANNEL: ${CHANNEL:-@yourebashnya}
       SUPPORT_URL: ${SUPPORT_URL:-}
       # Separate test MMORPG service; Mini App only confirms its QR link.
-      MMORPG_URL: ${MMORPG_PUBLIC_URL:-http://localhost:8080}
+      # Public HTTPS MMORPG address. Localhost is only for direct local development.
+      MMORPG_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo}
       
       # Stars configuration
       STARS_TEST: ${STARS_TEST:-0}

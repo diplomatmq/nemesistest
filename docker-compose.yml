@@ -154,6 +154,34 @@ services:
     networks:
       - nemesis_test_network
 
+  mmorpg:
+    build:
+      context: ./mmorpg
+      dockerfile: Dockerfile
+    container_name: nemesis_test_mmorpg
+    environment:
+      MMORPG_PORT: ${MMORPG_PORT:-9999}
+      MMORPG_HOST: 0.0.0.0
+      MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo}
+      MMORPG_CORS_ORIGIN: ${MMORPG_CORS_ORIGIN:-https://test.ebashnya.win}
+      MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-change-me-test-only}
+      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
+      BOT_USERNAME: ${BOT_USERNAME:-nemesis_robot}
+      APP_NAME: ${APP_NAME:-eBashnya}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-nemesis_game_test}
+    ports:
+      - "${MMORPG_PORT:-9999}:${MMORPG_PORT:-9999}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - nemesis_test_network
+
 volumes:
   postgres_test_data:
     name: nemesis_test_postgres_data

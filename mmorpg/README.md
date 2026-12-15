@@ -6,7 +6,7 @@
 
 ```powershell
 docker compose -f docker-compose.yml up -d postgres redis miniapp
-docker compose -f docker-compose.mmorpg-test.yml up -d --build mmorpg
+docker compose -f docker-compose.yml up -d --build mmorpg
 ```
 
 Публичный тестовый адрес: `https://test.ebashnya.win/mmo`.

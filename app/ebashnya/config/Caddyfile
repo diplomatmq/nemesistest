@@ -7,7 +7,6 @@ ebashnya.win {
 test.ebashnya.win {
 	encode gzip
 	handle /mmo* {
-		uri strip_prefix /mmo
 		reverse_proxy 127.0.0.1:9999
 	}
 	handle {

@@ -103,7 +103,13 @@ async function runMigrationOnce() {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const rawUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const normalizedPath = rawUrl.pathname === '/mmo'
+    ? '/'
+    : rawUrl.pathname.startsWith('/mmo/')
+      ? rawUrl.pathname.slice(4)
+      : rawUrl.pathname;
+  const url = new URL(normalizedPath + rawUrl.search, `http://${req.headers.host || 'localhost'}`);
   if (req.method === 'OPTIONS' && url.pathname === '/api/link/confirm') {
     res.writeHead(204, {
       'access-control-allow-origin': config.corsOrigin || '*',
@@ -260,7 +266,7 @@ const server = http.createServer(async (req, res) => {
   fs.createReadStream(filePath).pipe(res);
 });
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: /^\/(?:mmo\/)?ws$/ });
 const players = new Map();
 const obstacles = [
   { id:'house_a', type:'building', x:580, y:330, w:220, h:150, enterable:true },

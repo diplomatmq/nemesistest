@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>NEMESIS MMORPG — тестовый мир</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --void:#0f0c17; --panel:#241e31; --panel2:#2f2740; --inset:#17121f; --line:#0a0710;
+      --text:#f0e7d3; --muted:#a59cb8; --gold:#f4c95d; --ember:#f08a3c; --life:#e0414f;
+    }
+    * { box-sizing: border-box; }
+    html,body { height:100%; }
+    body { margin: 0; overflow: hidden; background: var(--void); color: var(--text); font-family: "Trebuchet MS", ui-monospace, monospace; }
+    button { font:inherit; color:inherit; border:0; cursor:pointer; }
+    .game-shell { position:fixed; inset:0; display:flex; flex-direction:column; overflow:hidden; }
+    .top-hud { height:58px; flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:7px 10px; background:var(--panel); border-bottom:3px solid var(--line); box-shadow:inset 0 -2px #3a3047; z-index:5; }
+    .hero-id { min-width:0; display:flex; align-items:center; gap:8px; }
+    .hero-frame { width:42px; height:42px; display:grid; place-items:center; flex:none; background:var(--inset); border:3px solid #58466f; box-shadow:0 0 0 2px var(--line); }
+    .hero-face { width:23px; height:23px; background:#9fc2ff; clip-path:polygon(20% 12%,80% 12%,92% 35%,82% 82%,18% 82%,8% 35%); image-rendering:pixelated; }
+    .hero-name { min-width:0; }
+    .hero-name b { display:block; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
+    .hero-name small { display:block; margin-top:2px; color:var(--muted); font-size:11px; }
+    .level-box { min-width:48px; height:40px; display:grid; place-items:center; background:var(--inset); border:2px solid var(--line); color:var(--gold); font-weight:800; }
+    .level-box small { display:block; color:var(--muted); font-size:8px; text-align:center; }
+    .hp-box { width:min(20vw,128px); height:18px; position:relative; background:var(--line); box-shadow:inset 0 0 0 2px #2a2036; }
+    .hp-box i { position:absolute; left:2px; top:2px; bottom:2px; width:76%; background:var(--life); box-shadow:inset 0 2px #ff7a86; }
+    .hp-box span { position:absolute; inset:0; display:grid; place-items:center; font-size:10px; text-shadow:1px 1px #000,-1px -1px #000; }
+    .world { position:relative; flex:1; min-height:0; overflow:hidden; background:#263326; }
+    #canvas { display:block; width:100%; height:100%; image-rendering:pixelated; image-rendering:crisp-edges; }
+    .tabs { height:68px; flex:none; display:grid; grid-template-columns:repeat(5,1fr); padding:5px 4px calc(5px + env(safe-area-inset-bottom)); gap:3px; background:var(--panel); border-top:3px solid var(--line); box-shadow:inset 0 3px #3a3047; z-index:6; }
+    .tab { min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; background:#17121f; border:2px solid #352b43; color:var(--muted); font-size:9px; letter-spacing:.08em; }
+    .tab.on { background:linear-gradient(#ffd27a,#ec8336); color:#2a1206; border-color:#b97827; box-shadow:0 0 0 2px #100c16; }
+    .tab-icon { width:22px; height:22px; display:grid; place-items:center; border:2px solid currentColor; border-radius:50%; font-size:12px; font-weight:900; }
+    .panel { position:absolute; z-index:7; inset:8px; display:none; flex-direction:column; max-width:520px; margin:auto; height:max-content; max-height:calc(100% - 16px); overflow:hidden; background:rgba(36,30,49,.97); border:4px solid var(--line); box-shadow:0 0 0 3px #574b66,0 12px 40px rgba(0,0,0,.55); }
+    .panel.open { display:flex; }
+    .panel-head { height:48px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:var(--inset); border-bottom:2px solid var(--line); }
+    .panel-head b { color:var(--gold); font-size:17px; letter-spacing:.08em; }
+    .panel-close { width:34px; height:34px; background:#322942; border:2px solid #58466f; font-size:18px; }
+    .panel-body { min-height:0; overflow:auto; padding:10px; }
+    .info-card { display:grid; grid-template-columns:72px 1fr; gap:10px; align-items:center; margin-bottom:8px; padding:8px; background:var(--inset); border:2px solid #342943; }
+    .portrait { width:72px; height:72px; display:grid; place-items:center; background:radial-gradient(circle,#7e69a1,#21182e 68%); border:3px solid #58466f; }
+    .portrait i { width:38px; height:38px; background:#ffd166; clip-path:polygon(22% 8%,78% 8%,92% 35%,82% 82%,18% 82%,8% 35%); }
+    .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+    .stat { padding:7px; background:var(--inset); border:2px solid #342943; color:var(--muted); font-size:12px; }
+    .stat b { display:block; margin-top:3px; color:var(--text); font-size:16px; }
+    .item-grid { display:grid; grid-template-columns:repeat(4,minmax(56px,1fr)); gap:6px; }
+    .item-slot { aspect-ratio:1; display:grid; place-items:center; background:var(--inset); border:2px solid #342943; color:var(--muted); font-size:11px; text-align:center; }
+    .item-slot.filled { border-color:#7e69a1; color:var(--gold); }
+    .map { height:190px; position:relative; overflow:hidden; background:#263326; border:3px solid var(--line); }
+    .map-grid { position:absolute; inset:0; background-image:linear-gradient(#354c35 1px,transparent 1px),linear-gradient(90deg,#354c35 1px,transparent 1px); background-size:32px 32px; }
+    .map-player { position:absolute; left:50%; top:50%; width:10px; height:10px; transform:translate(-50%,-50%); background:var(--gold); box-shadow:0 0 0 3px #6a4a10; }
+    .menu-list { display:flex; flex-direction:column; gap:7px; }
+    .menu-btn { min-height:48px; padding:8px 12px; text-align:left; background:var(--panel2); border:2px solid #443653; }
+    .menu-btn b { display:block; color:var(--gold); }
+    .menu-btn small { color:var(--muted); }
+    .chat-box { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+    .chat-log { min-height:80px; max-height:140px; overflow:auto; padding:7px; background:var(--inset); border:2px solid #342943; color:var(--muted); font-size:12px; }
+    .chat-row { display:flex; gap:6px; }
+    .chat-row input { flex:1; min-width:0; height:38px; padding:6px 8px; background:var(--inset); border:2px solid #342943; color:var(--text); }
+    .chat-row button { width:64px; background:#322942; border:2px solid #58466f; color:var(--gold); }
+    .joystick { position:absolute; left:16px; bottom:16px; z-index:4; width:112px; height:112px; display:none; border-radius:50%; background:rgba(15,12,23,.48); border:3px solid rgba(244,201,93,.28); touch-action:none; }
+    .joystick i { position:absolute; left:36px; top:36px; width:40px; height:40px; border-radius:50%; background:rgba(244,201,93,.68); box-shadow:0 0 0 3px rgba(10,7,16,.65); }
+    .action-pad { position:absolute; right:16px; bottom:18px; z-index:4; display:none; gap:8px; }
+    .action-pad button { width:58px; height:58px; border-radius:50%; background:rgba(36,30,49,.82); border:3px solid rgba(244,201,93,.5); font-size:11px; }
+    @media (pointer:coarse), (max-width:760px) { .joystick,.action-pad { display:flex; } }
+    @media (max-width:760px) { .top-hud { height:54px; } .hero-name b { max-width:130px; } .hp-box { width:92px; } .tabs { height:64px; } }
+    @media (min-width:761px) { .panel { left:12px; right:auto; margin:8px 0 auto 0; width:420px; height:calc(100% - 16px); max-height:none; } }
+    #link { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #171a21; }
+    #link.hidden { display: none; }
+    .card { width: min(420px, calc(100vw - 32px)); text-align: center; background: #242936; border: 4px solid #0a0710; box-shadow:0 0 0 3px #574b66; padding: 24px; }
+    #qr { width: 320px; max-width: 100%; aspect-ratio: 1; border-radius: 8px; background: white; }
+    #status { min-height: 24px; color: #bdc7dd; }
+  </style>
+</head>
+<body>
+  <div class="game-shell" id="gameShell" hidden>
+    <header class="top-hud">
+      <div class="hero-id"><div class="hero-frame"><div class="hero-face"></div></div><div class="hero-name"><b id="hudName">Герой</b><small id="hudClass">Класс не задан</small></div></div>
+      <div class="level-box"><div><small>УРОВЕНЬ</small><span id="hudLevel">1</span></div></div>
+      <div class="hp-box"><i></i><span id="hudHp">100 / 100</span></div>
+    </header>
+    <main class="world">
+      <canvas id="canvas"></canvas>
+      <div class="joystick" id="joystick"><i id="stick"></i></div>
+      <div class="action-pad"><button id="attackButton">АТАКА</button><button id="abilityButton">НАВЫК</button></div>
+      <section class="panel" id="heroPanel" data-panel="hero">
+        <header class="panel-head"><b>ГЕРОЙ</b><button class="panel-close" data-close>×</button></header>
+        <div class="panel-body" id="heroBody"></div>
+      </section>
+      <section class="panel" id="bagPanel" data-panel="bag">
+        <header class="panel-head"><b>СУМКА</b><button class="panel-close" data-close>×</button></header>
+        <div class="panel-body" id="bagBody"></div>
+      </section>
+      <section class="panel" id="mapPanel" data-panel="map">
+        <header class="panel-head"><b>КАРТА МИРА</b><button class="panel-close" data-close>×</button></header>
+        <div class="panel-body"><div class="map"><div class="map-grid"></div><div class="map-player"></div></div><p id="mapCoords" style="color:var(--muted)">Позиция: 512 : 512</p></div>
+      </section>
+      <section class="panel" id="menuPanel" data-panel="menu">
+        <header class="panel-head"><b>МЕНЮ</b><button class="panel-close" data-close>×</button></header>
+        <div class="panel-body menu-list">
+          <button class="menu-btn" id="resumeButton"><b>Продолжить</b><small>Вернуться в мир</small></button>
+          <button class="menu-btn" id="linkButton"><b>Привязка Telegram</b><small id="linkState">Персонаж Mini App связан</small></button>
+          <button class="menu-btn" id="reloadButton"><b>Переподключиться</b><small>Обновить игровой сервер</small></button>
+          <div class="chat-box">
+            <div class="chat-log" id="chatLog"></div>
+            <div class="chat-row"><input id="chatInput" maxlength="180" placeholder="Сообщение рядом…"><button id="chatSend">OK</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <nav class="tabs" role="tablist">
+      <button class="tab on" data-view="world" role="tab" aria-selected="true"><i class="tab-icon">◈</i>МИР</button>
+      <button class="tab" data-view="hero" role="tab"><i class="tab-icon">H</i>ГЕРОЙ</button>
+      <button class="tab" data-view="bag" role="tab"><i class="tab-icon">S</i>СУМКА</button>
+      <button class="tab" data-view="map" role="tab"><i class="tab-icon">M</i>КАРТА</button>
+      <button class="tab" data-view="menu" role="tab"><i class="tab-icon">≡</i>МЕНЮ</button>
+    </nav>
+  </div>
+  <div id="link">
+    <div class="card">
+      <h1>Подключить персонажа</h1>
+      <p>Откройте этот QR в Telegram Mini App NEMESIS.</p>
+      <img id="qr" alt="QR-код привязки">
+      <p id="status">Создаём QR-сессию…</p>
+    </div>
+  </div>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>

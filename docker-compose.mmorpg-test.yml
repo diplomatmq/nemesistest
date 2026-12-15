@@ -1,0 +1,31 @@
+name: nemesis_mmorpg_test
+
+services:
+  mmorpg:
+    build:
+      context: ./mmorpg
+      dockerfile: Dockerfile
+    container_name: nemesis_mmorpg_test_server
+    environment:
+      MMORPG_PORT: 8080
+      MMORPG_HOST: 0.0.0.0
+      MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-http://localhost:8080}
+      MMORPG_CORS_ORIGIN: ${MMORPG_CORS_ORIGIN:-http://localhost:8090}
+      MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-change-me-test-only}
+      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
+      BOT_USERNAME: ${BOT_USERNAME:-}
+      APP_NAME: ${APP_NAME:-game}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-nemesis_game_test}
+    ports:
+      - "8080:8080"
+    networks:
+      - nemesis_test_network
+    restart: unless-stopped
+
+networks:
+  nemesis_test_network:
+    external: true

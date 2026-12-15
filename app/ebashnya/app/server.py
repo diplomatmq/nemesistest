@@ -28,6 +28,7 @@ def terms_url():
 if WEBAPP_URL and not WEBAPP_URL.endswith("/"):
     WEBAPP_URL += "/"
 APP_NAME = os.environ.get("APP_NAME", "game").strip() or "game"
+MMORPG_URL = os.environ.get("MMORPG_URL", "").strip().rstrip("/")
 PORT = int(os.environ.get("PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(HERE, "emberspire.db"))
@@ -8324,7 +8325,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_media(raw, mimetypes.guess_type(full)[0] or "application/octet-stream")
         if full.endswith(".html"):
             # tell the game the bot and Mini App names, so invite links point to the right place
-            cfg = f'<script>window.EMBER_BOT={json.dumps(BOT_USERNAME)};window.EMBER_APP={json.dumps(APP_NAME)};</script>'
+            cfg = f'<script>window.EMBER_BOT={json.dumps(BOT_USERNAME)};window.EMBER_APP={json.dumps(APP_NAME)};window.EMBER_MMORPG_URL={json.dumps(MMORPG_URL)};</script>'
             raw = raw.replace(b"<head>", b"<head>" + cfg.encode(), 1)
             if b"{{SUPPORT" in raw:
                 sup = SUPPORT_URL or (f"https://t.me/{BOT_USERNAME}" if BOT_USERNAME else "#")

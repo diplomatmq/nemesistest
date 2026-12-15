@@ -104,6 +104,10 @@ async function runMigrationOnce() {
 
 const server = http.createServer(async (req, res) => {
   const rawUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (req.method === 'GET' && rawUrl.pathname === '/mmo') {
+    res.writeHead(308, { location: '/mmo/', 'cache-control': 'no-store' });
+    return res.end();
+  }
   const normalizedPath = rawUrl.pathname === '/mmo'
     ? '/'
     : rawUrl.pathname.startsWith('/mmo/')

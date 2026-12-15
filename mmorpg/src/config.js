@@ -29,7 +29,7 @@ const required = (name, fallback = null) => {
 export const config = {
   port: parseInt(process.env.MMORPG_PORT || '9999', 10),
   host: process.env.MMORPG_HOST || '0.0.0.0',
-  publicUrl: process.env.MMORPG_PUBLIC_URL || 'https://test.ebashnya.win/mmo',
+  publicUrl: process.env.MMORPG_PUBLIC_URL || 'https://test.ebashnya.win/mmo/',
   botToken: required('BOT_TOKEN'),
   botUsername: process.env.BOT_USERNAME || '',
   appName: process.env.APP_NAME || 'game',

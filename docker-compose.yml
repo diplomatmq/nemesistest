@@ -162,7 +162,7 @@ services:
     environment:
       MMORPG_PORT: ${MMORPG_PORT:-9999}
       MMORPG_HOST: 0.0.0.0
-      MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo}
+      MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo/}
       MMORPG_CORS_ORIGIN: ${MMORPG_CORS_ORIGIN:-https://test.ebashnya.win}
       MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-change-me-test-only}
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}

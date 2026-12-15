@@ -6,10 +6,14 @@ ebashnya.win {
 
 test.ebashnya.win {
 	encode gzip
-	handle /mmo* {
-		reverse_proxy 127.0.0.1:9999
-	}
-	handle {
-		reverse_proxy 127.0.0.1:8090
+	route {
+		@mmorpgRoot path /mmo
+		redir @mmorpgRoot /mmo/ 308
+		handle /mmo/* {
+			reverse_proxy 127.0.0.1:9999
+		}
+		handle {
+			reverse_proxy 127.0.0.1:8090
+		}
 	}
 }

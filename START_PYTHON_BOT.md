@@ -15,7 +15,7 @@ DB_HOST=localhost
 DB_PORT=5432
 DB_USER=postgres
 DB_PASSWORD=postgres
-DB_NAME=nemesis_game
+DB_NAME=nemesis_game_test
 ```
 
 И запусти:
@@ -29,7 +29,7 @@ python3 server_postgres.py
 После запуска должно быть:
 ```
 🔌 Using PostgreSQL database
-✅ PostgreSQL adapter loaded: localhost:5432/nemesis_game
+✅ PostgreSQL adapter loaded: localhost:5432/nemesis_game_test
 ```
 
 Если видишь `📁 Using SQLite database` - значит переменные окружения не подтянулись!

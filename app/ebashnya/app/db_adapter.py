@@ -48,7 +48,7 @@ class PostgreSQLAdapter:
         self.connection_params = {
             'host': os.environ.get('DB_HOST', 'localhost'),
             'port': int(os.environ.get('DB_PORT', '5432')),
-            'database': os.environ.get('DB_NAME', 'nemesis_game'),
+            'database': os.environ.get('DB_NAME', 'nemesis_game_test'),
             'user': os.environ.get('DB_USER', 'postgres'),
             'password': os.environ.get('DB_PASSWORD', ''),
             # v390: no statement waits for a row lock forever, no query runs for minutes, and a connection left «idle in

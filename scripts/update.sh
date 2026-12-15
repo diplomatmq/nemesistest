@@ -26,7 +26,7 @@ docker compose up -d bot
 echo ""
 echo "✅ Бот обновлён!"
 echo "📊 Логи последних 20 строк:"
-docker logs --tail 20 nemesis_bot
+docker logs --tail 20 nemesis_test_bot
 
 echo ""
-echo "Для просмотра полных логов: docker logs -f nemesis_bot"
+echo "Для просмотра полных логов: docker logs -f nemesis_test_bot"

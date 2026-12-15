@@ -52,14 +52,14 @@
 - `docker-compose.yml`:
   - Добавлен сервис `miniapp` (Python 3.11)
   - Настроен volume `miniapp_data` для SQLite базы данных
-  - Порт 8080 для доступа к веб-интерфейсу
+  - Порт 8090 для доступа к веб-интерфейсу
   - Переменные окружения для мини-приложения
 - `app/ebashnya/Dockerfile.miniapp`:
   - Новый Dockerfile для Python сервера
   - Базовый образ: python:3.11-slim
   - Установка Pillow для генерации карточек
   - Healthcheck endpoint
-  - Экспонирование порта 8080
+  - Экспонирование порта 8090
 
 ### 4. Расширенные переменные окружения
 
@@ -69,7 +69,7 @@
 # Mini App Configuration
 WEBAPP_URL=https://ebashnya.win     # Публичный HTTPS URL
 APP_NAME=game                          # Короткое имя из @BotFather
-MINIAPP_PORT=8080                      # Порт Python сервера
+MINIAPP_PORT=8090                      # Порт Python сервера
 SUPPORT_URL=                           # URL канала поддержки
 AC_TZ=3                                # Часовой пояс (UTC offset)
 REMIND_GAP_H=8                         # Интервал напоминаний (часы)
@@ -152,7 +152,7 @@ NEMESIS/
 │
 ├── app/ebashnya/                # Python мини-приложение
 │   ├── app/
-│   │   ├── server.py           # HTTP сервер (порт 8080)
+│   │   ├── server.py           # HTTP сервер (порт 8090)
 │   │   ├── public/             # Фронтенд (HTML/JS)
 │   │   └── cards/              # Генерируемые изображения
 │   ├── config/
@@ -237,10 +237,10 @@ npm install
 
 ```bash
 # Локально
-curl http://localhost:8080/
+curl http://localhost:8090/
 
 # Docker
-docker-compose exec miniapp curl http://localhost:8080/
+docker-compose exec miniapp curl http://localhost:8090/
 
 # Должен вернуться HTML главной страницы игры
 ```
@@ -270,8 +270,8 @@ docker-compose exec miniapp curl http://localhost:8080/
    - Нет синхронизации между базами (это нормально)
 
 3. **Порты должны быть свободны**
-   - Бот: порт 3000 (настраивается через PORT)
-   - Мини-приложение: порт 8080 (настраивается через MINIAPP_PORT)
+   - Бот: порт 3001 (настраивается через PORT)
+   - Мини-приложение: порт 8090 (настраивается через MINIAPP_PORT)
 
 ## 📚 Дополнительные ресурсы
 
@@ -303,7 +303,7 @@ docker-compose exec miniapp curl http://localhost:8080/
 - [ ] `ADMIN_IDS` содержит правильные Telegram ID
 - [ ] PostgreSQL доступен для бота
 - [ ] Redis доступен для бота
-- [ ] Порт 8080 открыт для мини-приложения
+- [ ] Порт 8090 открыт для мини-приложения
 - [ ] SSL сертификат настроен (для продакшна)
 - [ ] Протестирована команда `/admin`
 - [ ] Протестирован запуск сезона `/sstart`

@@ -29,7 +29,7 @@ mkdir -p "$LOG_DIR"
 
 # Имя файла бэкапа с timestep
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-BACKUP_FILE="$BACKUP_DIR/nemesis_backup_$TIMESTAMP.sql.gz"
+BACKUP_FILE="$BACKUP_DIR/nemesis_test_backup_$TIMESTAMP.sql.gz"
 
 # Параметры для удаления старых бэкапов (дней)
 RETENTION_DAYS=7
@@ -41,20 +41,20 @@ echo "Started at: $(date)"
 echo ""
 
 # Проверяем, что контейнер PostgreSQL запущен
-if ! docker ps | grep -q nemesis_postgres; then
-    echo "❌ ERROR: PostgreSQL container 'nemesis_postgres' is not running!"
+if ! docker ps | grep -q nemesis_test_postgres; then
+    echo "❌ ERROR: PostgreSQL container 'nemesis_test_postgres' is not running!"
     echo "   Start it with: docker compose up -d postgres"
     exit 1
 fi
 
 echo "📦 Creating backup..."
-echo "   Source: nemesis_postgres container"
-echo "   Database: nemesis_game"
+echo "   Source: nemesis_test_postgres container"
+echo "   Database: nemesis_game_test"
 echo "   Destination: $BACKUP_FILE"
 echo ""
 
 # Создаём бэкап
-if docker exec nemesis_postgres pg_dump -U postgres nemesis_game | gzip > "$BACKUP_FILE"; then
+if docker exec nemesis_test_postgres pg_dump -U postgres nemesis_game_test | gzip > "$BACKUP_FILE"; then
     # Получаем размер файла
     BACKUP_SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
     
@@ -70,7 +70,7 @@ echo ""
 echo "🧹 Cleaning old backups (older than $RETENTION_DAYS days)..."
 
 # Удаляем старые бэкапы
-DELETED_COUNT=$(find "$BACKUP_DIR" -name "nemesis_backup_*.sql.gz" -type f -mtime +$RETENTION_DAYS -delete -print | wc -l)
+DELETED_COUNT=$(find "$BACKUP_DIR" -name "nemesis_test_backup_*.sql.gz" -type f -mtime +$RETENTION_DAYS -delete -print | wc -l)
 
 if [ "$DELETED_COUNT" -gt 0 ]; then
     echo "   Deleted $DELETED_COUNT old backup(s)"
@@ -80,7 +80,7 @@ fi
 
 echo ""
 echo "📊 Current backups:"
-ls -lh "$BACKUP_DIR"/nemesis_backup_*.sql.gz 2>/dev/null | awk '{print "   " $9 " (" $5 ")"}'
+ls -lh "$BACKUP_DIR"/nemesis_test_backup_*.sql.gz 2>/dev/null | awk '{print "   " $9 " (" $5 ")"}'
 
 echo ""
 echo "✅ Backup completed successfully!"

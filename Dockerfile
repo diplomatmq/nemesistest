@@ -52,7 +52,7 @@ RUN chown -R nodejs:nodejs /app
 USER nodejs
 
 # Expose port (if using webhook)
-EXPOSE 3000
+EXPOSE 3001
 
 # Start the bot with entrypoint
 ENTRYPOINT ["docker-entrypoint.sh"]

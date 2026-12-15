@@ -64,7 +64,7 @@ source/                   нужно только для новых версий
    cp config/emberspire.service /etc/systemd/system/
    systemctl daemon-reload
    systemctl enable --now emberspire
-   journalctl -u emberspire -f      # должно быть «Emberspire on 127.0.0.1:8080»
+   journalctl -u emberspire -f      # должно быть «Emberspire on 127.0.0.1:8090»
    ```
 5. **https.** В `config/Caddyfile` заменить `ebashnya.win` на свой домен, положить в `/etc/caddy/Caddyfile`, затем `systemctl reload caddy`.
 6. **По желанию — BBR:** `cp config/90-bbr.conf /etc/sysctl.d/ && sysctl --system`.

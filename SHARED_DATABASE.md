@@ -158,7 +158,7 @@ const pool = new Pool({
 connection_params = {
     'host': os.environ.get('DB_HOST', 'localhost'),
     'port': int(os.environ.get('DB_PORT', '5432')),
-    'database': os.environ.get('DB_NAME', 'nemesis_game'),
+    'database': os.environ.get('DB_NAME', 'nemesis_game_test'),
     'user': os.environ.get('DB_USER', 'postgres'),
     'password': os.environ.get('DB_PASSWORD', ''),
 }
@@ -174,7 +174,7 @@ services:
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_NAME: nemesis_game
+      DB_NAME: nemesis_game_test
       DB_USER: postgres
       DB_PASSWORD: ${DB_PASSWORD}
   
@@ -182,7 +182,7 @@ services:
     environment:
       DB_HOST: postgres      # <-- То же самое!
       DB_PORT: 5432
-      DB_NAME: nemesis_game
+      DB_NAME: nemesis_game_test
       DB_USER: postgres
       DB_PASSWORD: ${DB_PASSWORD}
 ```
@@ -207,7 +207,7 @@ docker-compose up -d
 
 ```bash
 # Подключиться к PostgreSQL
-docker-compose exec postgres psql -U postgres -d nemesis_game
+docker-compose exec postgres psql -U postgres -d nemesis_game_test
 
 # Показать все таблицы
 \dt
@@ -276,10 +276,10 @@ const appPlayers = await db.query('SELECT COUNT(*) FROM app_players');
 
 ```bash
 # Один дамп содержит все данные
-pg_dump nemesis_game > backup.sql
+pg_dump nemesis_game_test > backup.sql
 
 # Восстановление
-psql nemesis_game < backup.sql
+psql nemesis_game_test < backup.sql
 ```
 
 ### 3. Возможность кросс-анализа
@@ -377,7 +377,7 @@ docker-compose exec miniapp env | grep DB_
 # Должны быть установлены:
 # DB_HOST=postgres
 # DB_PORT=5432
-# DB_NAME=nemesis_game
+# DB_NAME=nemesis_game_test
 # DB_USER=postgres
 # DB_PASSWORD=...
 ```

@@ -38,7 +38,7 @@ docker compose ps
 
 echo ""
 echo "📝 Полезные команды:"
-echo "  docker logs -f nemesis_bot      # Просмотр логов"
+echo "  docker logs -f nemesis_test_bot      # Просмотр логов"
 echo "  docker compose ps               # Статус контейнеров"
 echo "  docker compose down             # Остановка всех контейнеров"
 echo "  docker compose restart bot      # Перезапуск бота"

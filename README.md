@@ -103,7 +103,7 @@ BOT_TOKEN=YOUR_BOT_TOKEN_FROM_BOTFATHER
 BOT_USERNAME=your_bot_username
 
 # PostgreSQL
-DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/nemesis_game
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/nemesis_game_test
 DB_PASSWORD=YOUR_PASSWORD
 
 # Redis
@@ -112,7 +112,7 @@ REDIS_URL=redis://localhost:6379
 # Mini App Configuration
 WEBAPP_URL=https://ebashnya.win
 APP_NAME=game
-MINIAPP_PORT=8080
+MINIAPP_PORT=8090
 
 # Game settings
 COOLDOWN_MINUTES=5
@@ -138,7 +138,7 @@ openssl rand -base64 32
 psql -U postgres
 
 # Создайте базу данных
-CREATE DATABASE nemesis_game OWNER postgres;
+CREATE DATABASE nemesis_game_test OWNER postgres;
 \q
 ```
 

@@ -23,7 +23,7 @@ export const config = {
     port: parseInt(process.env.DB_PORT || '5432'),
     user: process.env.DB_USER || 'postgres',
     password: requiredEnv('DB_PASSWORD'),
-    database: process.env.DB_NAME || 'nemesis_game',
+    database: process.env.DB_NAME || 'nemesis_game_test',
   },
 
   // Redis configuration
@@ -44,7 +44,7 @@ export const config = {
 
   // Server configuration
   server: {
-    port: parseInt(process.env.PORT || '3000'),
+    port: parseInt(process.env.PORT || '3001'),
     env: process.env.NODE_ENV || 'development',
   },
 

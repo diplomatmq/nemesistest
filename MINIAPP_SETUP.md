@@ -16,7 +16,7 @@
 # 1. Настройте переменные окружения в .env.local
 WEBAPP_URL=https://ebashnya.win
 APP_NAME=game
-MINIAPP_PORT=8080
+MINIAPP_PORT=8090
 ADMIN_IDS=678418106,793216884
 
 # 2. Запустите всё через Docker Compose
@@ -44,7 +44,7 @@ docker-compose logs -f miniapp
 ```
 app/ebashnya/
 ├── app/
-│   ├── server.py          # Python HTTP сервер (порт 8080)
+│   ├── server.py          # Python HTTP сервер (порт 8090)
 │   ├── public/            # Статические файлы фронтенда
 │   │   ├── index.html     # Главная страница игры
 │   │   ├── a/             # JavaScript bundle
@@ -159,7 +159,7 @@ bot.command('admin', async (ctx) => {
 
 ```
 ebashnya.win {
-    reverse_proxy localhost:8080
+    reverse_proxy localhost:8090
     encode gzip
     
     header {
@@ -180,7 +180,7 @@ server {
     ssl_certificate_key /path/to/key.pem;
     
     location / {
-        proxy_pass http://localhost:8080;
+        proxy_pass http://localhost:8090;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
@@ -194,10 +194,10 @@ server {
 | `BOT_TOKEN` | Токен бота (для валидации) | Обязателен |
 | `WEBAPP_URL` | Публичный HTTPS URL | Обязателен |
 | `APP_NAME` | Короткое имя из @BotFather | `game` |
-| `PORT` | Порт Python сервера | `8080` |
+| `PORT` | Порт Python сервера | `8090` |
 | `DB_HOST` | PostgreSQL хост | `postgres` (Docker) |
 | `DB_PORT` | PostgreSQL порт | `5432` |
-| `DB_NAME` | Название БД | `nemesis_game` |
+| `DB_NAME` | Название БД | `nemesis_game_test` |
 | `DB_USER` | Пользователь БД | `postgres` |
 | `DB_PASSWORD` | Пароль БД | Обязателен |
 | `ADMIN_IDS` | ID админов (через запятую) | `678418106` |
@@ -212,10 +212,10 @@ server {
 
 ```bash
 # Локально
-curl http://localhost:8080/
+curl http://localhost:8090/
 
 # В Docker
-docker-compose exec miniapp python3 -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8080/').read())"
+docker-compose exec miniapp python3 -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8090/').read())"
 ```
 
 ### Логи:
@@ -235,12 +235,12 @@ docker-compose logs -f miniapp
    - Убедитесь что `WEBAPP_URL` настроен правильно в @BotFather
 
 2. **"Failed to connect to miniapp"**
-   - Проверьте что порт 8080 открыт
+   - Проверьте что порт 8090 открыт
    - Убедитесь что сервер запущен: `docker-compose ps`
 
 3. **База данных не создаётся**
    - Убедитесь что директория `/app/data` существует и доступна для записи
-   - Проверьте права на volume: `docker volume inspect nemesis_miniapp_data`
+   - Проверьте права на volume: `docker volume inspect nemesis_test_postgres_data`
 
 ## 📚 Дополнительные ресурсы
 

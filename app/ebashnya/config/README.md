@@ -30,7 +30,7 @@ WEBAPP_URL=https://ebashnya.win
 APP_NAME=game
 
 # Опциональные (имеют значения по умолчанию)
-MINIAPP_PORT=8080
+MINIAPP_PORT=8090
 CHANNEL=
 SUPPORT_URL=
 STARS_TEST=0

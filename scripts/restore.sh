@@ -14,8 +14,8 @@
 #   ./scripts/restore.sh --drop-database <backup_file>
 #
 # Примеры:
-#   ./scripts/restore.sh backups/nemesis_backup_20240315_120000.sql.gz
-#   ./scripts/restore.sh --drop-database backups/nemesis_backup_20240315_120000.sql.gz
+#   ./scripts/restore.sh backups/nemesis_test_backup_20240315_120000.sql.gz
+#   ./scripts/restore.sh --drop-database backups/nemesis_test_backup_20240315_120000.sql.gz
 ###############################################################################
 
 set -e
@@ -46,7 +46,7 @@ if [ -z "$BACKUP_FILE" ]; then
     echo "Usage: $0 [--drop-database] <backup_file>"
     echo ""
     echo "Available backups:"
-    ls -lh "$PROJECT_DIR/backups"/nemesis_backup_*.sql.gz 2>/dev/null | awk '{print "  " $9 " (" $5 ")"}'
+    ls -lh "$PROJECT_DIR/backups"/nemesis_test_backup_*.sql.gz 2>/dev/null | awk '{print "  " $9 " (" $5 ")"}'
     exit 1
 fi
 
@@ -63,8 +63,8 @@ echo "Started at: $(date)"
 echo ""
 
 # Проверяем, что контейнер PostgreSQL запущен
-if ! docker ps | grep -q nemesis_postgres; then
-    echo "❌ ERROR: PostgreSQL container 'nemesis_postgres' is not running!"
+if ! docker ps | grep -q nemesis_test_postgres; then
+    echo "❌ ERROR: PostgreSQL container 'nemesis_test_postgres' is not running!"
     echo "   Start it with: docker compose up -d postgres"
     exit 1
 fi
@@ -75,7 +75,7 @@ echo "   Drop database: $DROP_DATABASE"
 echo ""
 
 # Останавливаем бота если он запущен
-if docker ps | grep -q nemesis_bot; then
+if docker ps | grep -q nemesis_test_bot; then
     echo "🛑 Stopping bot container..."
     docker compose stop bot
     echo "   Bot stopped"
@@ -96,10 +96,10 @@ if [ "$DROP_DATABASE" = true ]; then
     
     echo ""
     echo "🗑️  Dropping database..."
-    docker exec nemesis_postgres psql -U postgres -c "DROP DATABASE IF EXISTS nemesis_game;"
+    docker exec nemesis_test_postgres psql -U postgres -c "DROP DATABASE IF EXISTS nemesis_game_test;"
     
     echo "📦 Creating new database..."
-    docker exec nemesis_postgres psql -U postgres -c "CREATE DATABASE nemesis_game OWNER postgres;"
+    docker exec nemesis_test_postgres psql -U postgres -c "CREATE DATABASE nemesis_game_test OWNER postgres;"
     echo ""
 fi
 
@@ -108,10 +108,10 @@ echo "📥 Restoring from backup..."
 
 if echo "$BACKUP_FILE" | grep -q ".gz$"; then
     # Сжатый бэкап
-    gunzip -c "$BACKUP_FILE" | docker exec -i nemesis_postgres psql -U postgres nemesis_game
+    gunzip -c "$BACKUP_FILE" | docker exec -i nemesis_test_postgres psql -U postgres nemesis_game_test
 else
     # Несжатый бэкап
-    docker exec -i nemesis_postgres psql -U postgres nemesis_game < "$BACKUP_FILE"
+    docker exec -i nemesis_test_postgres psql -U postgres nemesis_game_test < "$BACKUP_FILE"
 fi
 
 echo "✅ Database restored successfully!"
@@ -119,7 +119,7 @@ echo ""
 
 # Проверяем состояние базы
 echo "🔍 Verifying database..."
-docker exec nemesis_postgres psql -U postgres -d nemesis_game -c "
+docker exec nemesis_test_postgres psql -U postgres -d nemesis_game_test -c "
     SELECT 
         (SELECT COUNT(*) FROM users) as users_count,
         (SELECT COUNT(*) FROM player_progress) as progress_count,

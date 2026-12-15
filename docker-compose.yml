@@ -1,9 +1,9 @@
-name: nemesis
+name: nemesis_test
 
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: nemesis_postgres
+    container_name: nemesis_test_postgres
     # The mini app serves requests on a bounded pool of reusable threads, but its background loops and
     # the Telegram update relay still open extra connections. Raise the ceiling well above the default 100
     # so a burst never hits "FATAL: sorry, too many clients already". Each idle backend costs a few MB,
@@ -12,15 +12,15 @@ services:
     command: postgres -c max_connections=300
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env or .env.local}
-      POSTGRES_DB: ${DB_NAME:-nemesis_game}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env or .env}
+      POSTGRES_DB: ${DB_NAME:-nemesis_game_test}
     # SECURITY: Port 5432 is NOT exposed to host - only accessible within Docker network
     # Bot container connects via internal network using hostname "postgres"
     # This prevents unauthorized external access to the database
     # ports:
     #   - "5432:5432"  # COMMENTED OUT FOR SECURITY
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_test_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
       interval: 10s
@@ -28,18 +28,18 @@ services:
       retries: 5
       start_period: 10s
     networks:
-      - nemesis_network
+      - nemesis_test_network
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: nemesis_redis
+    container_name: nemesis_test_redis
     # SECURITY: Port 6379 is NOT exposed to host - only accessible within Docker network
     # Bot container connects via internal network using hostname "redis"
     # ports:
     #   - "6379:6379"  # COMMENTED OUT FOR SECURITY
     volumes:
-      - redis_data:/data
+      - redis_test_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -47,26 +47,26 @@ services:
       retries: 5
       start_period: 5s
     networks:
-      - nemesis_network
+      - nemesis_test_network
     restart: unless-stopped
 
   bot:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: nemesis_bot
+    container_name: nemesis_test_bot
     environment:
       # Bot configuration
-      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env.local}
+      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
       BOT_USERNAME: ${BOT_USERNAME}
       
       # Database configuration (both formats for compatibility)
-      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-nemesis_game}
+      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-nemesis_game_test}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.local}
-      DB_NAME: ${DB_NAME:-nemesis_game}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-nemesis_game_test}
       
       # Redis configuration
       REDIS_URL: redis://redis:6379
@@ -78,15 +78,15 @@ services:
       STARS_PRICE: ${STARS_PRICE:-1}
       
       # Server configuration
-      PORT: 3000
+      PORT: 3001
       NODE_ENV: ${NODE_ENV:-production}
 
       # Where to relay the updates the Python mini-app bot handles (/boss, inline
       # duels, admin/support commands, my_chat_member, Stars top-ups). The TS bot
       # is the only getUpdates poller; see src/index.ts.
-      PY_FORWARD_URL: http://miniapp:${MINIAPP_PORT:-8080}/api/tg-update
+      PY_FORWARD_URL: http://miniapp:${MINIAPP_PORT:-8090}/api/tg-update
     ports:
-      - "3000:3000"
+      - "3001:3001"
     depends_on:
       postgres:
         condition: service_healthy
@@ -94,21 +94,21 @@ services:
         condition: service_healthy
     restart: unless-stopped
     networks:
-      - nemesis_network
+      - nemesis_test_network
 
   miniapp:
     build:
       context: ./app/ebashnya
       dockerfile: Dockerfile.miniapp
-    container_name: nemesis_miniapp
+    container_name: nemesis_test_miniapp
     environment:
       # Bot configuration (для Telegram authentication)
-      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env.local}
+      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
       
       # Mini app configuration
-      WEBAPP_URL: ${WEBAPP_URL:-http://localhost:8080}
+      WEBAPP_URL: ${WEBAPP_URL:-http://localhost:8090}
       APP_NAME: ${APP_NAME:-game}
-      PORT: ${MINIAPP_PORT:-8080}
+      PORT: ${MINIAPP_PORT:-8090}
       
       # Channel и Support
       CHANNEL: ${CHANNEL:-@yourebashnya}
@@ -121,8 +121,8 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.local}
-      DB_NAME: ${DB_NAME:-nemesis_game}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-nemesis_game_test}
       
       # Admin IDs (comma-separated)
       ADMIN_IDS: ${ADMIN_IDS:-678418106,793216884}
@@ -141,7 +141,7 @@ services:
       # updates it owns through POST /api/tg-update from the TS bot.
       EMBER_NO_BOT: "1"
     ports:
-      - "${MINIAPP_PORT:-8080}:8080"
+      - "${MINIAPP_PORT:-8090}:${MINIAPP_PORT:-8090}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -149,14 +149,15 @@ services:
         condition: service_started
     restart: unless-stopped
     networks:
-      - nemesis_network
+      - nemesis_test_network
 
 volumes:
-  postgres_data:
-    name: nemesis_postgres_data
-  redis_data:
-    name: nemesis_redis_data
+  postgres_test_data:
+    name: nemesis_test_postgres_data
+  redis_test_data:
+    name: nemesis_test_redis_data
 
 networks:
-  nemesis_network:
+  nemesis_test_network:
+    name: nemesis_test_network
     driver: bridge

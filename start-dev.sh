@@ -60,10 +60,10 @@ BOT_PID=$!
 if [ ! -z "$WEBAPP_URL" ]; then
     echo "🎮 Starting Mini App..."
     cd app/ebashnya/app
-    python3 server.py &
+    PORT=${MINIAPP_PORT:-8090} python3 server.py &
     MINIAPP_PID=$!
     cd ../../..
-    echo "✅ Mini App started on port ${PORT:-8080}"
+    echo "✅ Mini App started on port ${MINIAPP_PORT:-8090}"
 else
     echo "⚠️ WEBAPP_URL not set, skipping Mini App"
 fi
@@ -74,7 +74,7 @@ echo ""
 echo "📊 Services:"
 echo "   🤖 Bot: Running (PID: $BOT_PID)"
 if [ ! -z "$MINIAPP_PID" ]; then
-    echo "   🎮 Mini App: Running on port ${PORT:-8080} (PID: $MINIAPP_PID)"
+    echo "   🎮 Mini App: Running on port ${MINIAPP_PORT:-8090} (PID: $MINIAPP_PID)"
 fi
 echo ""
 echo "🛑 To stop all services, press Ctrl+C"

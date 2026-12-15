@@ -28,12 +28,12 @@ docker compose ps
 
 echo ""
 echo "📝 Логи бота:"
-docker logs --tail 30 nemesis_bot
+docker logs --tail 30 nemesis_test_bot
 
 echo ""
 echo "✅ Готово!"
 echo ""
 echo "Полезные команды:"
-echo "  docker logs -f nemesis_bot          # Просмотр логов в реальном времени"
+echo "  docker logs -f nemesis_test_bot          # Просмотр логов в реальном времени"
 echo "  docker compose ps                   # Статус контейнеров"
-echo "  docker exec -it nemesis_postgres psql -U postgres -d nemesis_game  # Подключиться к БД"
+echo "  docker exec -it nemesis_test_postgres psql -U postgres -d nemesis_game_test  # Подключиться к БД"

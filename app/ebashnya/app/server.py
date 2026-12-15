@@ -9,7 +9,7 @@ Settings come from environment variables (see emberspire.env.example):
   BOT_TOKEN   token from @BotFather (required)
   WEBAPP_URL  public https address of the game, e.g. https://ebashnya.win/
   APP_NAME    short name of the Mini App made with /newapp in @BotFather, default "game"
-  PORT        local port, default 8080 (Caddy forwards https traffic here)
+  PORT        local port, default 8090 (Caddy forwards https traffic here)
   DB_PATH     sqlite file, default ./emberspire.db
 """
 import re
@@ -28,7 +28,7 @@ def terms_url():
 if WEBAPP_URL and not WEBAPP_URL.endswith("/"):
     WEBAPP_URL += "/"
 APP_NAME = os.environ.get("APP_NAME", "game").strip() or "game"
-PORT = int(os.environ.get("PORT", "8080"))
+PORT = int(os.environ.get("PORT", "8090"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(HERE, "emberspire.db"))
 PUBLIC = os.path.join(HERE, "public")

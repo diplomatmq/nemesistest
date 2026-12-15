@@ -6,7 +6,7 @@ set -e
 echo "🔄 Запуск миграций базы данных..."
 
 # Проверить что контейнеры запущены
-if ! docker ps | grep -q nemesis_postgres; then
+if ! docker ps | grep -q nemesis_test_postgres; then
     echo "❌ PostgreSQL не запущен!"
     echo "Запустите: docker compose up -d postgres redis"
     exit 1

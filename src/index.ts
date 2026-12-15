@@ -42,7 +42,7 @@ console.log('🤖 NEMESIS Tower Game Bot starting...');
 // features, so the updates it needs are relayed to it over the Docker network
 // (POST /api/tg-update). Every other update is handled here as before.
 // ---------------------------------------------------------------------------
-const PY_FORWARD_URL = process.env.PY_FORWARD_URL || 'http://miniapp:8080/api/tg-update';
+const PY_FORWARD_URL = process.env.PY_FORWARD_URL || 'http://miniapp:8090/api/tg-update';
 
 // Callback prefixes and commands the Python bot answers (this bot has no handler for them).
 const PY_CALLBACK_PREFIXES = ['bs:', 'wp:', 'nf:', 'grm:'];

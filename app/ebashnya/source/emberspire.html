@@ -9687,9 +9687,9 @@ async function mmoFallbackCamera(){
 }
 function mmoScanQr(){
   const W=window.Telegram&&window.Telegram.WebApp;
-  if(W&&typeof W.scanQrPopup==='function'){
+  if(W&&typeof W.showScanQrPopup==='function'){
     try{
-      W.scanQrPopup({text:'Наведи камеру на QR браузерной игры'},text=>{
+      W.showScanQrPopup({text:'Наведи камеру на QR браузерной игры'},text=>{
         if(!text)return true;
         const code=mmoExtractCode(text);
         if(code)mmoConfirmCode(code);

@@ -2910,6 +2910,7 @@ def _ftk_skip(uid):
         _FTK[uid] = v
         _FTK_DIRTY.add(uid)
 
+PACE_PB_MAX = 4.0        # v448: permits given but not yet seen as fights (a save came while the fight was on) — carried this many at most
 PACE_UB_MAX = 6.0        # v447: fights without a permit (the server's answer was lost) that real time can cover at most
 PACE_CAP_H = 0.25        # v431: at most 15 min of rest-paced fights saved up — with the app closed nobody fights, and autofarm's
                          # catch-up spends a rest skip per fight (counted apart, star_ledger «skip-used»)
@@ -2967,11 +2968,21 @@ def _pace_check(uid, old, new, old_ts):
     # server it fights without asking, and the first floors have almost no rest («боёв +10 без разрешения (разрешений 0)»
     # refused a newcomer). The time pace below still holds him.
     newbie = as_int(new.get("level"), 1, 10**6) <= 20 and as_int(new.get("maxCleared"), 0, 10**7) <= 40
+    # v448: permits and fights are counted as a running BALANCE («pb»). A permit is given when a fight STARTS, the fight
+    # comes with the save after it ENDS — a save sent during the fight held the permit but not yet the fight, and the next
+    # one the fight without a permit. v447 made each such fight spend the time bank, and fast fights (rest skips, autofarm)
+    # emptied it: «боёв +1 без разрешения (разрешений 0, по времени можно ещё 0)». Now a permit not yet used is carried
+    # (at most PACE_PB_MAX) and covers the fight in the next save; only fights beyond it draw on the time bank.
+    pb0 = prev.get("pb") if isinstance(prev, dict) and isinstance(prev.get("pb"), (int, float)) else 0.0
+    pb = float(pb0)
     if permits is not None and uid not in ADMIN_IDS and not newbie:
-        extra = fights - permits
+        pb = min(PACE_PB_MAX, pb + permits)
+        extra = max(0.0, fights - pb)
+        pb = max(0.0, pb - fights)
         if extra > ub:
             _kv_set(f"pace:{uid}", json.dumps({"t": now, "b": round(min(cap, allow), 2),
-                                                "k": (int(fk.get("n") or 0) - permits) if fk is not None else None, "ub": round(ub, 2)}))
+                                                "k": (int(fk.get("n") or 0) - permits) if fk is not None else None, "ub": round(ub, 2),
+                                                "pb": round(pb0, 2)}))
             return f"боёв +{fights} без разрешения сервера (разрешений {permits}, по времени можно ещё {int(ub)})"
         ub -= max(0, extra)
     kk = int(fk.get("n") or 0) if fk is not None else None
@@ -2986,11 +2997,12 @@ def _pace_check(uid, old, new, old_ts):
         why = f"уровней +{levels} {span()}"
     if why:
         # a refused save spends nothing, but the time keeps counting from here
-        _kv_set(f"pace:{uid}", json.dumps({"t": now, "b": round(min(cap, allow), 2), "ub": round(min(PACE_UB_MAX, float(ub0) + dt / rest), 2)}))
+        _kv_set(f"pace:{uid}", json.dumps({"t": now, "b": round(min(cap, allow), 2), "ub": round(min(ub_cap, float(ub0) + dt / rest * PACE_X), 2),
+                                            "k": k0, "pb": round(pb0, 2)}))
         return why
     spent = max(fights, floors, 0)
-    _UNSPENT.setdefault(uid, {})[f"pace:{uid}"] = json.dumps({"t": now, "b": round(min(cap, allow), 2), "k": k0, "ub": round(float(ub0), 2)})
-    _kv_set(f"pace:{uid}", json.dumps({"t": now, "b": round(max(0.0, min(cap, allow) - spent), 2), "k": kk, "ub": round(max(0.0, ub), 2)}))
+    _UNSPENT.setdefault(uid, {})[f"pace:{uid}"] = json.dumps({"t": now, "b": round(min(cap, allow), 2), "k": k0, "ub": round(float(ub0), 2), "pb": round(pb0, 2)})
+    _kv_set(f"pace:{uid}", json.dumps({"t": now, "b": round(max(0.0, min(cap, allow) - spent), 2), "k": kk, "ub": round(max(0.0, ub), 2), "pb": round(pb, 2)}))
     return None
 
 _eco_soft = {}        # uid -> why the server refused his save; the anti-cheat check puts it on the list

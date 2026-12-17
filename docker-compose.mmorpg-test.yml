@@ -11,7 +11,8 @@ services:
       MMORPG_HOST: 0.0.0.0
       MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo/}
       MMORPG_CORS_ORIGIN: ${MMORPG_CORS_ORIGIN:-https://test.ebashnya.win}
-      MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-change-me-test-only}
+      MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-}
+      OPEN_WORLD: ${OPEN_WORLD:-0}
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
       BOT_USERNAME: ${BOT_USERNAME:-}
       APP_NAME: ${APP_NAME:-game}

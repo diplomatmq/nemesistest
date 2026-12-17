@@ -119,6 +119,17 @@ services:
       
       # Stars configuration
       STARS_TEST: ${STARS_TEST:-0}
+      OPEN_WORLD: ${OPEN_WORLD:-0}
+      ENERGY_PHASE: ${ENERGY_PHASE:-off}
+      ENERGY_CAP: ${ENERGY_CAP:-60}
+      ENERGY_SECONDS: ${ENERGY_SECONDS:-120}
+      ENERGY_SKIP: ${ENERGY_SKIP:-5}
+      ENERGY_SALE: ${ENERGY_SALE:-0}
+      ENERGY_CONVERT: ${ENERGY_CONVERT:-0}
+      ENERGY_AUTO_RESERVE: ${ENERGY_AUTO_RESERVE:-0}
+      ENERGY_DISCOVERY: ${ENERGY_DISCOVERY:-0}
+      ENERGY_PACKS: ${ENERGY_PACKS:-}
+      ENERGY_COSTS: ${ENERGY_COSTS:-}
       
       # PostgreSQL configuration (shared with main bot)
       DB_HOST: postgres
@@ -164,7 +175,8 @@ services:
       MMORPG_HOST: 0.0.0.0
       MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo/}
       MMORPG_CORS_ORIGIN: ${MMORPG_CORS_ORIGIN:-https://test.ebashnya.win}
-      MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-change-me-test-only}
+      MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-}
+      OPEN_WORLD: ${OPEN_WORLD:-0}
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
       BOT_USERNAME: ${BOT_USERNAME:-nemesis_robot}
       APP_NAME: ${APP_NAME:-eBashnya}

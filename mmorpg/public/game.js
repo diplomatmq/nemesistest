@@ -1,9 +1,14 @@
+import { drawHeroSprite, drawMobSprite, drawNpcSprite } from './sprites.js';
+
 const canvas = document.querySelector('#canvas');
 const context = canvas.getContext('2d');
 const linkPanel = document.querySelector('#link');
 const qrImage = document.querySelector('#qr');
 const status = document.querySelector('#status');
 const gameShell = document.querySelector('#gameShell');
+const worldStatus = document.querySelector('#worldStatus');
+const heroIcon = document.querySelector('#heroIcon');
+let worldStatusTimer = null;
 
 let world = { w: 4096, h: 4096 };
 let obstacles = [];
@@ -28,6 +33,7 @@ function resize() {
   canvas.style.width = `${innerWidth}px`;
   canvas.style.height = `${innerHeight}px`;
   context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  context.imageSmoothingEnabled = false;
 }
 addEventListener('resize', resize);
 resize();
@@ -79,21 +85,69 @@ async function initGame() {
   document.querySelector('#hudName').textContent = character.name;
   document.querySelector('#hudClass').textContent = character.className || 'Класс не задан';
   document.querySelector('#hudLevel').textContent = String(character.level);
-  document.querySelector('#hudHp').textContent = `${character.stats.hp || 100} / ${character.stats.hp || 100}`;
+  const initialHp = character.stats.hp || 100;
+  document.querySelector('#hudHp').textContent = `${initialHp} / ${initialHp}`;
+  document.querySelector('#hudHpBar').style.width = '100%';
+  document.querySelector('#hudGold').textContent = '0';
+  renderPortrait(heroIcon, character.className);
   renderHeroPanel();
   renderBagPanel();
   connect();
+}
+
+async function redeemDirectLogin() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const token = params.get('auth');
+  if (!token) return false;
+  history.replaceState(null, '', `${location.pathname}${location.search}`);
+  const response = await fetch(`${mmoBase}/api/link/redeem`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.ok) {
+    if (response.status === 410) throw new Error('Ссылка устарела или уже использована. Откройте игру из Mini App ещё раз.');
+    throw new Error(data.error || 'Не удалось войти в игру.');
+  }
+  return true;
+}
+
+async function bootGame() {
+  try {
+    await redeemDirectLogin();
+    await initGame();
+  } catch (error) {
+    linkPanel.classList.remove('hidden');
+    status.textContent = error.message || 'Не удалось подключиться к игре.';
+  }
 }
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 }
 
+function showWorldStatus(message) {
+  if (!worldStatus) return;
+  worldStatus.textContent = message;
+  worldStatus.classList.add('show');
+  clearTimeout(worldStatusTimer);
+  worldStatusTimer = setTimeout(() => worldStatus.classList.remove('show'), 2600);
+}
+
+function renderPortrait(canvasElement, className) {
+  if (!canvasElement) return;
+  const portraitContext = canvasElement.getContext('2d');
+  portraitContext.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  portraitContext.imageSmoothingEnabled = false;
+  drawHeroSprite(portraitContext, canvasElement.width / 2, canvasElement.height - 2, className);
+}
+
 function renderHeroPanel() {
   if (!character) return;
   document.querySelector('#heroBody').innerHTML = `
     <div class="info-card">
-      <div class="portrait"><i></i></div>
+      <div class="portrait"><canvas class="portrait-canvas" id="heroPortrait" width="56" height="56"></canvas></div>
       <div><b style="font-size:18px">${escapeHtml(character.name)}</b><br><small style="color:var(--muted)">Уровень ${character.level} · ${escapeHtml(character.className || 'Класс не задан')}</small></div>
     </div>
     <div class="stat-grid">
@@ -106,6 +160,7 @@ function renderHeroPanel() {
       <div class="stat">Опыт MMORPG<b>${localPlayer?.xp ?? 0}</b></div>
       <div class="stat">Золото MMORPG<b>${localPlayer?.gold ?? 0}</b></div>
     </div>`;
+  renderPortrait(document.querySelector('#heroPortrait'), character.className);
 }
 
 function renderBagPanel() {
@@ -140,6 +195,10 @@ function connect() {
       npcs = message.npcs || [];
       localPlayer = message.player;
       character = message.character;
+      document.querySelector('#hudHp').textContent = `${localPlayer.hp} / ${localPlayer.maxHp}`;
+      document.querySelector('#hudHpBar').style.width = `${Math.max(0, Math.min(100, localPlayer.hp / localPlayer.maxHp * 100))}%`;
+      document.querySelector('#hudGold').textContent = String(localPlayer.gold || 0);
+      renderPortrait(heroIcon, localPlayer.className);
     } else if (message.type === 'snapshot') {
       remotePlayers = message.players;
       mobs = message.mobs || [];
@@ -154,17 +213,20 @@ function connect() {
         localPlayer.xp = mine.xp;
         localPlayer.gold = mine.gold;
         document.querySelector('#hudHp').textContent = `${mine.hp} / ${mine.maxHp}`;
+        document.querySelector('#hudHpBar').style.width = `${Math.max(0, Math.min(100, mine.hp / mine.maxHp * 100))}%`;
+        document.querySelector('#hudGold').textContent = String(mine.gold || 0);
         if (document.querySelector('#heroPanel')?.classList.contains('open')) renderHeroPanel();
       }
     } else if (message.type === 'combat') {
       if (message.event === 'kill') {
-        status.textContent = `Получено: ${message.xp} опыта и ${message.gold} золота`;
+        showWorldStatus(`Победа! +${message.xp} опыта · +${message.gold} золота`);
       } else if (message.event === 'pickup') {
-        status.textContent = `Подобрано: ${message.xp} опыта и ${message.gold} золота`;
+        showWorldStatus(`Подобрано: +${message.xp} опыта · +${message.gold} золота`);
       }
     } else if (message.type === 'interaction') {
       openPanel('menu');
       document.querySelector('#linkState').textContent = `${message.npc.name}: ${message.text}`;
+      showWorldStatus(`${message.npc.name}: ${message.text}`);
     } else if (message.type === 'chat') {
       const log = document.querySelector('#chatLog');
       if (log) {
@@ -312,103 +374,195 @@ function camera() {
   };
 }
 
+function tileNoise(x, y) {
+  const value = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function biomeAt(x, y) {
+  if (x > 3300 && y > 2100) return 'ember';
+  if (x > 2700) return 'snow';
+  if (x > 1650) return 'forest';
+  if (x > 1150) return 'ruins';
+  return 'meadow';
+}
+
+function drawTerrain(cam) {
+  const tileSize = 64;
+  const left = Math.floor(cam.x / tileSize) * tileSize - tileSize;
+  const top = Math.floor(cam.y / tileSize) * tileSize - tileSize;
+  const palette = {
+    meadow:['#29452e','#2d4a31','#314f35','#27422d'],
+    forest:['#1e3c31','#234334','#294938','#1b372d'],
+    ruins:['#524331','#594833','#604c34','#4c3e30'],
+    snow:['#aebfc2','#b9c9cc','#c3d0d0','#a4b7bb'],
+    ember:['#3b2027','#47242a','#51282a','#351d27'],
+  };
+  for (let y = top; y < cam.y + innerHeight + tileSize; y += tileSize) {
+    for (let x = left; x < cam.x + innerWidth + tileSize; x += tileSize) {
+      const zone = biomeAt(x, y);
+      const noise = tileNoise(x, y);
+      const roadY = 650 + x * 0.12;
+      const road = x > 300 && x < 1800 && Math.abs(y + tileSize / 2 - roadY) < 38;
+      context.fillStyle = road ? (noise > 0.5 ? '#68513a' : '#604a35') : palette[zone][Math.floor(noise * 4)];
+      context.fillRect(x, y, tileSize, tileSize);
+      context.fillStyle = road ? '#806445' : zone === 'snow' ? '#e1e6df' : zone === 'ember' ? '#a64b34' : '#72905a';
+      if (noise > 0.77) context.fillRect(x + 13 + noise * 12, y + 15, 3, 3);
+      if (zone === 'meadow' && noise > 0.91) {
+        context.fillRect(x + 34, y + 39, 3, 7);
+        context.fillRect(x + 30, y + 40, 4, 3);
+        context.fillRect(x + 37, y + 41, 4, 3);
+      } else if (zone === 'forest' && noise > 0.94) {
+        context.fillStyle = '#14291f';
+        context.fillRect(x + 18, y + 23, 28, 27);
+        context.fillStyle = '#315d3b';
+        context.fillRect(x + 14, y + 13, 30, 21);
+        context.fillStyle = '#4b7641';
+        context.fillRect(x + 21, y + 9, 15, 7);
+      } else if (zone === 'ember' && noise > 0.94) {
+        context.fillStyle = '#d45b37';
+        context.fillRect(x + 22, y + 40, 17, 3);
+        context.fillStyle = '#f19a49';
+        context.fillRect(x + 27, y + 39, 5, 2);
+      }
+    }
+  }
+}
+
+function drawObstacle(rect) {
+  if (rect.id === 'lake_edge') {
+    context.fillStyle = '#101e32';
+    context.fillRect(rect.x, rect.y, rect.w, rect.h);
+    context.fillStyle = '#294e66';
+    for (let x = rect.x + 18; x < rect.x + rect.w - 24; x += 74) {
+      const y = rect.y + 24 + Math.sin(x / 90) * 10;
+      context.fillRect(x, y, 34, 3);
+      context.fillRect(x + 17, y + 24, 25, 2);
+    }
+    context.strokeStyle = '#668d80';
+    context.lineWidth = 5;
+    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    return;
+  }
+  context.fillStyle = '#100d15';
+  context.fillRect(rect.x + 8, rect.y + 10, rect.w, rect.h);
+  if (rect.type === 'wall' || rect.type === 'obstacle') {
+    context.fillStyle = '#494454';
+    context.fillRect(rect.x, rect.y, rect.w, rect.h);
+    context.strokeStyle = '#8d8490';
+    context.lineWidth = 3;
+    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    context.fillStyle = '#655e68';
+    for (let y = rect.y + 12; y < rect.y + rect.h; y += 28) context.fillRect(rect.x + 5, y, rect.w - 10, 3);
+    return;
+  }
+  const roof = rect.id === 'snow_fort' ? '#65798c' : rect.id === 'volcano_gate' ? '#8c3c35' : '#624052';
+  context.fillStyle = '#78634a';
+  context.fillRect(rect.x + 8, rect.y + 18, rect.w - 16, rect.h - 18);
+  context.fillStyle = '#9b7954';
+  context.fillRect(rect.x + 12, rect.y + 23, rect.w - 24, 4);
+  context.fillStyle = roof;
+  context.beginPath();
+  context.moveTo(rect.x - 8, rect.y + 22);
+  context.lineTo(rect.x + rect.w / 2, rect.y - 20);
+  context.lineTo(rect.x + rect.w + 8, rect.y + 22);
+  context.closePath();
+  context.fill();
+  context.strokeStyle = '#211722';
+  context.lineWidth = 4;
+  context.stroke();
+  context.fillStyle = '#2c1a21';
+  context.fillRect(rect.x + rect.w / 2 - 20, rect.y + rect.h - 42, 40, 42);
+  context.fillStyle = '#f4c95d';
+  context.fillRect(rect.x + rect.w / 2 + 11, rect.y + rect.h - 23, 4, 4);
+}
+
+function drawLabel(text, x, y, fontSize = 11) {
+  context.textAlign = 'center';
+  context.font = `${fontSize}px EmberPixel, ui-monospace, monospace`;
+  context.lineWidth = 3;
+  context.strokeStyle = '#0c0912';
+  context.strokeText(text, x, y);
+  context.fillStyle = '#fff2d6';
+  context.fillText(text, x, y);
+}
+
 function draw() {
   const now = performance.now();
   const dt = Math.min((now - lastFrame) / 1000, 0.12);
   lastFrame = now;
   sendMove(dt);
 
-  context.fillStyle = '#263326';
-  if (localPlayer?.x > 2800) context.fillStyle = '#dde0df';
-  else if (localPlayer?.x > 2100) context.fillStyle = '#4a6b48';
-  else if (localPlayer?.x > 1500) context.fillStyle = '#6b5137';
-  else if (localPlayer?.y > 2600) context.fillStyle = '#5a3028';
-  context.fillRect(0, 0, innerWidth, innerHeight);
   const cam = camera();
+  context.fillStyle = '#192c23';
+  context.fillRect(0, 0, innerWidth, innerHeight);
   context.save();
   context.translate(-cam.x, -cam.y);
-
-  context.strokeStyle = '#354c35';
-  context.lineWidth = 1;
-  for (let x = 0; x < world.w; x += 64) {
-    context.beginPath();
-    context.moveTo(x, 0);
-    context.lineTo(x, world.h);
-    context.stroke();
-  }
-  for (let y = 0; y < world.w; y += 64) {
-    context.beginPath();
-    context.moveTo(0, y);
-    context.lineTo(world.w, y);
-    context.stroke();
-  }
-
-  for (const rect of obstacles) {
-    context.fillStyle = '#6d5a45';
-    context.fillRect(rect.x, rect.y, rect.w, rect.h);
-    context.strokeStyle = '#94805f';
-    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
-    if (rect.enterable) {
-      context.fillStyle = '#2b1d16';
-      context.fillRect(rect.x + rect.w/2 - 22, rect.y + rect.h - 16, 44, 16);
-    }
-  }
+  drawTerrain(cam);
+  for (const rect of obstacles) drawObstacle(rect);
 
   for (const npc of npcs) {
-    context.fillStyle = npc.kind === 'merchant' ? '#ffd166' : npc.kind === 'portal' ? '#9f72ff' : '#79aef2';
+    context.fillStyle = '#0b0a10aa';
     context.beginPath();
-    context.arc(npc.x, npc.y - 8, 14, 0, Math.PI*2);
+    context.ellipse(npc.x, npc.y - 2, 15, 5, 0, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = '#fff';
-    context.textAlign = 'center';
-    context.font = '600 12px system-ui';
-    context.fillText(npc.name, npc.x, npc.y - 28);
+    drawNpcSprite(context, npc, Math.sin(now / 220 + npc.x) * 1.2);
+    drawLabel(npc.name, npc.x, npc.y - 38, 10);
   }
 
   for (const mob of mobs) {
-    context.fillStyle = mob.color || '#9b4f4f';
+    const height = mob.type === 'king' || mob.type === 'demon' || mob.type === 'golem' || mob.type === 'boss' ? 42 : 31;
+    context.fillStyle = '#0b0a10aa';
     context.beginPath();
-    context.arc(mob.x, mob.y - 8, mob.type === 'golem' ? 24 : 18, 0, Math.PI*2);
+    context.ellipse(mob.x, mob.y - 1, 17, 6, 0, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = '#32151a';
-    context.fillRect(mob.x-24, mob.y-42, 48, 5);
-    context.fillStyle = '#d6404e';
-    context.fillRect(mob.x-24, mob.y-42, 48*Math.max(0,mob.hp/mob.maxHp), 5);
-    context.fillStyle = '#fff';
-    context.textAlign = 'center';
-    context.font = '600 11px system-ui';
-    context.fillText(mob.name, mob.x, mob.y-48);
+    drawMobSprite(context, mob, Math.sin(now / 180 + mob.x) * 1.4);
+    context.fillStyle = '#17111a';
+    context.fillRect(mob.x - 21, mob.y - height - 12, 42, 5);
+    context.fillStyle = mob.type === 'boss' || mob.type === 'king' || mob.type === 'demon' ? '#ff5964' : '#db4450';
+    context.fillRect(mob.x - 20, mob.y - height - 11, 40 * Math.max(0, mob.hp / mob.maxHp), 3);
+    drawLabel(mob.name, mob.x, mob.y - height - 17, 9);
   }
 
   for (const drop of loot) {
     context.fillStyle = '#f4c95d';
-    context.fillRect(drop.x-5, drop.y-5, 10, 10);
+    context.shadowColor = '#f4c95d';
+    context.shadowBlur = 12;
+    context.fillRect(drop.x - 5, drop.y - 5, 10, 10);
+    context.shadowBlur = 0;
+    context.fillStyle = '#fff2b0';
+    context.fillRect(drop.x - 2, drop.y - 2, 4, 4);
   }
 
   for (const player of remotePlayers) {
     if (player.id === String(localPlayer?.id)) continue;
-    context.fillStyle = '#9eb7ff';
+    context.fillStyle = '#0b0a10aa';
     context.beginPath();
-    context.arc(player.x, player.y - 8, 18, 0, Math.PI * 2);
+    context.ellipse(player.x, player.y - 2, 15, 5, 0, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = '#fff';
-    context.textAlign = 'center';
-    context.font = '600 13px system-ui';
-    context.fillText(`${player.name} · Ур. ${player.level}`, player.x, player.y - 32);
+    drawHeroSprite(context, player.x, player.y, player.className, Math.sin(now / 180 + player.x) * 1.2);
+    drawLabel(`${player.name} · ${player.level}`, player.x, player.y - 37, 9);
   }
 
   if (localPlayer) {
-    context.fillStyle = '#ffd166';
+    context.fillStyle = '#0b0a10aa';
     context.beginPath();
-    context.arc(localPlayer.x, localPlayer.y - 8, 20, 0, Math.PI * 2);
+    context.ellipse(localPlayer.x, localPlayer.y - 2, 17, 6, 0, 0, Math.PI * 2);
     context.fill();
+    drawHeroSprite(context, localPlayer.x, localPlayer.y, localPlayer.className || character?.className, Math.sin(now / 180 + localPlayer.x) * 1.2);
+    drawLabel(`${localPlayer.name} · ${localPlayer.level}`, localPlayer.x, localPlayer.y - 37, 9);
     const mapCoords = document.querySelector('#mapCoords');
     if (mapCoords) mapCoords.textContent = `Позиция: ${Math.round(localPlayer.x)} : ${Math.round(localPlayer.y)}`;
   }
 
   context.restore();
+  const vignette = context.createRadialGradient(innerWidth / 2, innerHeight / 2, innerHeight * 0.2, innerWidth / 2, innerHeight / 2, innerWidth * 0.72);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(10,6,16,.34)');
+  context.fillStyle = vignette;
+  context.fillRect(0, 0, innerWidth, innerHeight);
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
 
-initGame();
+bootGame();

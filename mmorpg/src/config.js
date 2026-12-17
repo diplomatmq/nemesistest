@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -50,7 +51,8 @@ export const config = {
   session: {
     cookieName: 'mmo_sid',
     ttlSec: 7 * 24 * 3600,
-    secret: process.env.MMORPG_SESSION_SECRET || 'change-me-in-production',
+    secret: (process.env.MMORPG_SESSION_SECRET || '').length >= 32
+      ? process.env.MMORPG_SESSION_SECRET : randomBytes(32).toString('hex'),
   },
   game: {
     tickHz: 20,

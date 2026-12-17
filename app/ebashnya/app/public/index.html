@@ -3,7 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b0911">
-<script>window.Telegram&&window.Telegram.WebApp||document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>')</script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org https://cloudflareinsights.com; connect-src 'self' data: https://cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:;">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 /* Telegram Mini App bridge, last resort. Normally Telegram's own SDK (telegram.org) provides
    window.Telegram.WebApp. If it did not load (the SDK site blocked or too slow), Telegram still hands the sign-in data in the
@@ -522,8 +523,11 @@ h2 small{font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:non
 /* the luck offer takes the log's place instead of growing it: a taller log squeezed the room down a whole pixel scale */
 .clog.hasluck:not(.fighting) .cl-lines{display:none}.clog.hasluck:not(.fighting) .bossline{font-size:0;gap:0}.clog.hasluck:not(.fighting) .bossline>img{display:none}
 .clog .luckbar{flex-basis:100%}.clog.hasluck .luckbar{margin:0;padding:4px 8px;font-size:11px;line-height:1.2;max-height:40px;overflow:hidden}
-.clog .skillbar{position:absolute;right:8px;top:50%;transform:translateY(-50%);left:auto;bottom:auto}
-.clog .skillbar div{width:26px;height:26px}.clog .skillbar img{width:16px;height:16px}
+/* v435: the skills sit in the room's bottom-right corner, big enough to tap */
+.stage .skillbar{left:auto;right:6px;bottom:6px;z-index:5;padding:5px;gap:6px;background:rgba(14,10,20,.9);box-shadow:0 0 0 2px var(--line),inset 0 0 0 1px #2a2336}
+.stage .skillbar:empty{display:none}
+.stage .skillbar div{width:36px;height:36px}.stage .skillbar img{width:22px;height:22px}
+.stage .skillbar .smt{padding:4px 6px;font-size:10px}
 /* title screen */
 .howto{display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--muted);line-height:1.4}.howto b{color:var(--text)}.howto p{margin:0}
 #title{position:fixed;inset:0;z-index:80;background:#07050a;display:flex;flex-direction:column;overflow:hidden}
@@ -633,7 +637,14 @@ h2 small{font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:non
 .tab .badge{position:absolute;top:3px;right:calc(50% - 20px);min-width:14px;height:14px;padding:0 3px;font-family:var(--f-num);font-size:9px;line-height:14px;background:var(--blood);color:#fff;box-shadow:0 0 0 2px var(--line)}
 .tab .badge.gold{background:linear-gradient(#ffe7a0,#f4c95d 55%,#c8902a);color:#3a2200;box-shadow:0 0 0 2px var(--line),0 0 8px 1px rgba(244,201,93,.75);animation:badgeGold 1.6s ease-in-out infinite}
 @keyframes badgeGold{0%,100%{box-shadow:0 0 0 2px var(--line),0 0 4px 0 rgba(244,201,93,.5)}50%{box-shadow:0 0 0 2px var(--line),0 0 10px 2px rgba(244,201,93,.95)}}
-.skillbar{position:absolute;left:10px;bottom:10px;display:flex;gap:4px;pointer-events:none}
+.skillbar{position:absolute;left:10px;bottom:10px;display:flex;gap:4px;pointer-events:none;align-items:center}
+/* v434 «Умения: сам / авто» */
+.skillbar .smt{pointer-events:auto;cursor:pointer;width:auto!important;height:auto!important;padding:3px 5px;font:9px var(--f-disp,monospace);color:#cbbfa8;background:#241a2e;box-shadow:0 0 0 2px var(--line);overflow:visible}
+.skillbar .smt.on{color:#1a0f08;background:#ffc04a;box-shadow:0 0 0 2px #a86a14}
+.skillbar.man div[data-id]{pointer-events:auto;cursor:pointer}
+.skillbar.man div.rd{box-shadow:0 0 0 2px #ffd040,inset 0 0 0 2px #6a4a10;animation:smRd 1s ease-in-out infinite}
+.skillbar.man div.q{box-shadow:0 0 0 2px #fff,inset 0 0 0 2px #ffd040}
+@keyframes smRd{50%{box-shadow:0 0 0 2px #ffefb0,inset 0 0 0 2px #a87a20}}
 .skillbar div{position:relative;width:30px;height:30px;display:grid;place-items:center;background:#1b1424;box-shadow:0 0 0 2px var(--line),inset 0 0 0 2px #3a2a40;overflow:hidden}
 .skillbar img{width:18px;height:18px;position:relative;z-index:1}
 .skillbar i{position:absolute;left:0;right:0;bottom:0;background:rgba(8,4,10,.72);z-index:2}
@@ -981,17 +992,19 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
         <div><div class="biome" id="biome">Заброшенная крепость</div><div class="roomno" id="roomTitle">Комната <b>1</b></div></div>
         <div class="chip" id="modeChip">Восхождение</div>
       </div>
+      <div id="owDock" hidden><button type="button" id="owEntry">🌍 Открытый мир</button><button type="button" id="owPower" hidden></button></div>
       <div class="rinfo notice" id="notice" hidden></div>
       <div class="rinfo" id="rinfo"></div>
       <div class="stage" id="stage">
         <canvas id="cv" width="120" height="140"></canvas>
+        <div class="skillbar" id="skillbar"></div>
         <div class="bossbar" id="bossbar" hidden><div class="bn" id="bossName">КОРОЛЬ СКЕЛЕТОВ</div><div class="bb"><u id="bossLag"></u><i id="bossHp"></i></div></div>
         <div class="bossbar mybar" id="mybar" hidden><div class="bb"><u id="myLag"></u><i id="myHp"></i><b id="myHpT"></b></div><div class="bn" id="myName">ТЫ</div></div>
         <div id="bannerHost" hidden></div>
         <div id="skillcall" hidden></div>
         <button class="wheelbtn" id="wheelBtn" data-act="wheel" aria-label="Колесо фортуны: призы и шансы"><canvas class="wheelcv" width="150" height="158"></canvas></button>
       </div>
-      <div class="clog" id="clog"><div class="cl-lines" id="clLines"></div><div class="bossline" id="bossLine"></div><div class="skillbar" id="skillbar"></div></div>
+      <div class="clog" id="clog"><div class="cl-lines" id="clLines"></div><div class="bossline" id="bossLine"></div></div>
       <div class="actions">
         <button class="farm autob" id="btnAuto" aria-label="Автофарм"><img id="icoAuto" alt=""><span id="autoL">АВТО</span><i class="autoplus" id="autoPlus" title="Докупить пропуски" hidden>+</i></button>
         <button class="fight" id="btnFight"><i class="cdfill" id="cdFill"></i><span class="fl" id="fightL">СРАЖАТЬСЯ</span><span class="fs" id="fightS">КОМНАТА 1</span></button>
@@ -1035,6 +1048,9 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
+<link rel="stylesheet" href="world.css">
+<script src="world-art.js"></script>
+<script src="world.js"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -1307,6 +1323,12 @@ const Logic = (() => {
     // a strong 9% magic resistance from the old item now beats a weak 4% vampirism of the base
     for(const it of I.by)if(it!==base){const top=it.rarity===I.top,c=cleanOf(it),ks=Object.keys(c).filter(k=>!(k in st0)||tplKeys(item).indexOf(k)<0).sort((a,b)=>c[b]/(AFFIX_BASE[b]||2)-c[a]/(AFFIX_BASE[a]||2));
       let took=0;for(const k of ks){if(took>=(top?2:1))break;const v=Math.max(1,Math.round(c[k]*lvF(k,it.ilvl)*(top?0.8:0.6)));if(k in st0){if(v>st0[k]){st0[k]=v;took++;}}else{st0[k]=v;took++;}}}
+    /* v422: free room left after every donor gave its share (top colour 2, lower 1) → it is filled with the best missing properties of
+       any item, at the same 80 % / 60 % — a legendary with room for 8 came out with 7 while «Не перейдут» listed crit damage and speed */
+    {const lim0=statLimit(item),cand=[];for(const it of I.by)if(it!==base){const top=it.rarity===I.top,c=cleanOf(it);
+       for(const k in c)if(!(k in st0))cand.push({k,v:Math.max(1,Math.round(c[k]*lvF(k,it.ilvl)*(top?0.8:0.6)))});}
+     cand.sort((a,b)=>b.v/(AFFIX_BASE[b.k]||2)-a.v/(AFFIX_BASE[a.k]||2));
+     for(const x of cand){if(Object.keys(st0).length>=lim0)break;if(!(x.k in st0))st0[x.k]=x.v;}}
     item.st0=trimStats(item,st0);item.q=Math.round(I.q*100)/100;
     // the result keeps the highest +N among the items
     const upg=Math.max(0,...items.map(i=>i.up||0));if(upg){item.up=upg;item.upv2=1;}
@@ -2226,10 +2248,10 @@ const Logic = (() => {
   function nearest(h,list){let b=null,bd=1e9;for(const e of list){const d=(e.x-h.x)**2+(e.y-h.y)**2;if(d<bd){bd=d;b=e;}}return b;}
   function calcDmg(rng,atk,def){const raw=atk*(0.9+0.2*rng());return Math.max(1,raw*raw/(raw+def));}
   const activeEnemies=f=>f.enemies.filter(e=>e.hp>0&&e.state!=='spawn');
-  function heroHeal(f,amt,kind){const h=f.hero;if(h.hp<=0||amt<=0)return;if(f.gr)amt*=GR_HEAL;   // v314 «рана босса»: heals on a group/world boss work at GR_HEAL
+  function heroHeal(f,amt,kind){const h=f.hero;if(h.hp<=0||amt<=0)return;if(f.healCut!=null)amt*=f.healCut;if(f.gr)amt*=GR_HEAL;   // v421 f.healCut: the rage of the rooms' final; v314 «рана босса»: heals on a group/world boss work at GR_HEAL
 const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
     // v299 the fairy's nectar: healing beyond full health strikes the nearest enemy
-    {const N=h.px&&h.px.nectar;if(N&&amt-Math.max(0,a)>=1&&h.atk>0){const over0=amt-Math.max(0,a),over=over0/(1+over0/(0.1*h.max)),en=activeEnemies(f).filter(e=>e.state!=='spawn');if(en.length){const e=nearest(h,en);f.pending.push({t:0.05,e,mult:over*(0.8+0.15*(N-1))/h.atk,o:{magic:'arcane',summon:1,kb:0.2}});f.events.push({type:'nectar',e});}}}
+    {const N=h.px&&h.px.nectar;if(N&&amt-Math.max(0,a)>=1&&h.atk>0){const over0=amt-Math.max(0,a),over=over0/(1+over0/(0.1*h.max)),en=activeEnemies(f).filter(e=>e.state!=='spawn');if(en.length)f.nectA=(f.nectA||0)+over*(0.8+0.15*(N-1));}}   // v419: it is saved up and let go as one drop (see stepFight)
     if(a<=0)return;h.hp+=a;if(a>=Math.max(2,h.max*0.02))f.events.push({type:'heroHeal',amt:a,kind});}
   function twinDown(f,e){const z=e.twin;if(z&&z.state!=='dead'){z.state='dead';if(f.hero.target===z)f.hero.target=null;f.events.push({type:'kill2',e:z});}}   // v365 the spirits share one life
   function hurtEnemy(f,e,dmg,crit,magic,kbs){
@@ -2476,8 +2498,11 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
     const h=f.hero;
     for(const id in h.sk){
       const s=h.sk[id],d=SKILLS[id],a=d.act,l=s.lvl; s.t-=dt; if(s.t>0) continue;
+      /* v434 «Умения: сам» — the hero waits for the player's tap (f.castQ[id] = until when the tap holds), the skill stays ready */
+      const tapped=f.manual&&f.castQ&&f.castQ[id]!=null;
+      if(f.manual){if(!tapped){s.t=0;continue;}if(f.t>f.castQ[id]){delete f.castQ[id];s.t=0;continue;}}
       const hpPct=h.hp/h.max;
-      if(a.when&&hpPct>a.when) continue;
+      if(a.when&&hpPct>a.when&&!tapped) continue;
       if(['strike','dash','multi','aoe','proj','volley','chain','meteor','aura'].includes(a.type)&&!ready.length) continue;
       if(!ready.length&&a.type!=='summon') continue; // only the opening summon goes off before enemies appear
       if(h.state==='attack') continue;
@@ -2525,7 +2550,7 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
           const cx=best.x,cy=best.y,sl=a.sleep(l)*(f.duel?0.5:1);for(const e of ready)if(Math.hypot(e.x-cx,e.y-cy)<a.r+e.r*0.5)f.pending.push({t:0.35,e,mult:a.mult(l),o:{magic:'arcane',aoe:1,stun:sl,slow:1,kb:0}});
           f.events.push({type:'skill',id,fx:'fsleep',x:cx,y:cy,r:a.r,dur:sl}); break;}
       }
-      if(used){s.t=s.cd;h.castT=Math.max(h.castT,0.25);h.castId=id;
+      if(used){s.t=s.cd;h.castT=Math.max(h.castT,0.25);h.castId=id;if(f.castQ)delete f.castQ[id];
         if(h.px&&h.px.skillShield&&a.type!=='shield'){h.shield=Math.min(h.max*0.25,(h.shield||0)+h.max*h.px.skillShield/100);h.shieldT=Math.max(h.shieldT||0,5);}
         if(id==='p_bladewhirl'&&h.px&&h.px.mirror){const l2=h.px.mirror;for(const sd of [-1,1]){const hp=Math.round(h.max*0.2);f.allies.push({kind:'clone',hp,max:hp,def:h.def*0.5,r:6,hitT:0,x:fcx(f,h.x+sd*12,0),y:h.y,atk:h.atk*(0.25+0.07*(l2-1)),aps:h.aps,life:6,atkT:0.15,face:sd,anim:0,state:'spawn',spawnT:0.2,hitAnim:0});}f.events.push({type:'mirror'});}}
       if(f.done) return;
@@ -2807,6 +2832,7 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
     return true;}
   /* bosses shake off a stun twice as fast: on them a stun lasts half as long (v192: the knight's shield bash had a boss stunned a quarter of the fight) */
   const BOSS_STUN=(typeof globalThis!=='undefined'&&globalThis.__BSTUN)||2;
+  const NECT_DT=0.5,NECT_CAP=0.5;   // v419 the fairy's nectar: one drop every half second, never above half her ATK
   function stepFight(f,dt){
     if(f.done) return;
     const h=f.hero; f.t+=dt;
@@ -2817,6 +2843,8 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
     if(h.shieldT>0){h.shieldT-=dt;if(h.shieldT<=0)h.shield=0;}
     if(h.hotT>0){h.hotT-=dt;heroHeal(f,h.hot*dt);}
     if(h.px&&h.px.regen) heroHeal(f,h.max*h.px.regen/100*dt);
+    // v419 the nectar: the overheal of the last half second flies as ONE drop, at most NECT_CAP×ATK (the rest is lost) — no more fountain of tiny hits
+    if(f.nectA>0&&f.t>=(f.nectNx||0)){const en=activeEnemies(f),d=Math.min(f.nectA,NECT_CAP*h.atk);if(en.length&&d>=1&&h.atk>0){const e=nearest(h,en);f.pending.push({t:0.05,e,mult:d/h.atk,o:{magic:'arcane',summon:1,kb:0.2}});f.events.push({type:'nectar',e});}f.nectA=0;f.nectNx=f.t+NECT_DT;}
     if(h.backT>0) h.backT-=dt;
     if(h.slowT>0)h.slowT-=dt;
     const dres=1-Math.min(60,h.mres||0)/200;for(const d of h.dots){d.t-=dt;h.hp-=d.dps*dres*dt;d.tick=(d.tick||0)+dt;if(d.tick>=0.5){d.tick=0;f.events.push({type:'heroDot',dmg:Math.round(d.dps*dres*0.5),kind:d.kind});}}
@@ -2851,10 +2879,13 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
       } else if(f.t>0.6&&h.range&&!(h.closeT>0)&&ready.length&&kiteStep(f,h,ready,dt,hslow)){
         // a caster or shooter steps back from whoever closes in on him (see kiteStep)
       } else if(f.t>0.6&&ready.length){
+        // v420: the player taps a monster → h.pick; the hero keeps on it till it falls, then picks for himself again
+        if(h.pick&&(h.pick.hp<=0||h.pick.state==='dead'||!f.enemies.includes(h.pick)))h.pick=null;
+        if(h.pick&&h.pick.state!=='spawn')h.target=h.pick;
         if(!h.target||h.target.hp<=0||h.target.state==='spawn') h.target=nearest(h,ready);
         // v213, group boss: the boss never falls on its own, so a hero stuck on him let the summoned dead pile up round him.
         // A shooter or caster shoots down whoever comes within 70 px first, then goes back to the boss (melee sweeps them, see the strike).
-        if(f.gr&&h.range&&h.target&&h.target.grB){let a=null,ad=70**2;for(const e of ready){if(e.grB)continue;const q=(e.x-h.x)**2+(e.y-h.y)**2;if(q<ad){ad=q;a=e;}}if(a)h.target=a;}
+        if(f.gr&&h.range&&!h.pick&&h.target&&h.target.grB){let a=null,ad=70**2;for(const e of ready){if(e.grB)continue;const q=(e.x-h.x)**2+(e.y-h.y)**2;if(q<ad){ad=q;a=e;}}if(a)h.target=a;}
         const tg=h.target,dx=tg.x-h.x,dy=tg.y-h.y,d=Math.hypot(dx,dy)||0.001;
         if(Math.abs(dx)>1) h.face=dx>=0?1:-1;
         const reach=h.range?(h.closeT>0?Math.min(h.range,h.closeR):h.range):12+tg.r;
@@ -2965,9 +2996,13 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
     const e=newEnemy(f,{type:'rival',hp:DUEL_BIG,atk:0,def:opp.def,r:16,ev:0},72,oy,0.25); // v289: r 16 (was 8) — two fighters keep a body's width aparte.rival=1;e.mres=opp.mres||0;e.oppRange=(CLASSES[opp.cls]&&CLASSES[opp.cls].range)||0;
     return f;}
   /* the duel advances in fixed 1/30 s ticks, so the server and the player's screen play out exactly the same fight */
-  function duelStart(A,B,seed){
+  /* v421 the rage (only the final of «Комнаты»): from RAGE_T0 s on, healing fades and blows grow, so in a minute somebody falls —
+     two healers no longer stand a minute at full health and leave the title to a coin */
+  const RAGE_T0=20,RAGE_DMG=0.2,RAGE_HEAL=20;   // +20 % damage a second after the 20th (×5 at the 40th), healing gone by the 40th
+  function duelStart(A,B,seed,opt){
     const rng=mulberry32((seed>>>0)||1);
-    return {rng,F:[duelSide(A,B,rng,96,44),duelSide(B,A,rng,44,96)],t:0,first:-1,log:[],dotAcc:[0,0],dotT:0,done:false,win:-1};}
+    return {rng,F:[duelSide(A,B,rng,96,44),duelSide(B,A,rng,44,96)],t:0,first:-1,log:[],dotAcc:[0,0],dotT:0,done:false,win:-1,rage:!!(opt&&opt.rage)};}
+  const rageK=D=>D.rage&&D.t>RAGE_T0?1+(D.t-RAGE_T0)*RAGE_DMG:1;
   const DUEL_DT=1/30;
   function duelStep(D){
     if(D.done)return [[],[]];
@@ -2978,7 +3013,7 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
     const rec=(src,dmg,crit,kind,id)=>{const e=[+D.t.toFixed(2),src,dmg,crit?1:0,kind,...hp(),al(0),al(1)];if(id)e.push(id);log.push(e);};
     const land=(to,dmg,magic,crit,src)=>{ // a hit by side `src` on its stand-in lands on the real hero in half `to`
       const f=F[to],h=f.hero,p=f.enemies[0];if(h.hp<=0)return;
-      let d=dmg*duelK(F[src].hero);if(magic&&magic!=='summon'&&magic!=='dot')d*=1-Math.min(60,h.mres||0)/100;d=Math.max(1,Math.round(d));
+      let d=dmg*duelK(F[src].hero)*rageK(D);if(magic&&magic!=='summon'&&magic!=='dot')d*=1-Math.min(60,h.mres||0)/100;d=Math.max(1,Math.round(d));
       // the attacker is busy with a servant (sync() put his target on it): the blow lands on that servant, in full
       const S2=F[src].enemies[0].dT;
       // v225: a blow stronger than what the servant has left goes on through it into the necromancer (the rest of it)
@@ -2997,7 +3032,8 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
       let b=null,bd=Math.min(DUEL_SERV_R,Math.hypot(oh.x-h.x,oh.y-h.y));for(const a of F[1-i].allies){if(!live(a))continue;const d=Math.hypot(a.x-h.x,a.y-h.y);if(d<bd||d<DUEL_SERV_NEAR&&!b){bd=d;b=a;}}return b;};
     const sync=()=>{for(let i=0;i<2;i++){const p=F[i].enemies[0],oh=F[1-i].hero,T=pickS(i);p.dT=T;p.x=T?T.x:oh.x;p.y=T?T.y:oh.y;p.max=DUEL_BIG;p.hp=Math.max(1,Math.round(oh.hp/oh.max*DUEL_BIG));if(p.state==='dead')p.state='idle';}};
     sync();
-    D.t+=dt;const ord=rng()<0.5?[0,1]:[1,0];for(const i of ord)stepFight(F[i],dt);
+    D.t+=dt;if(D.rage&&D.t>RAGE_T0){const k=Math.max(0,1-(D.t-RAGE_T0)/RAGE_HEAL);for(const f of F)f.healCut=k;}
+    const ord=rng()<0.5?[0,1]:[1,0];for(const i of ord)stepFight(F[i],dt);
     for(const i of ord){const f=F[i],o=1-i,p=f.enemies[0],oh=F[o].hero;
       // everything the half produced goes to the screen; hits on the stand-in become hits on the other hero
       const evs=f.events.slice();f.events.length=0;
@@ -3020,8 +3056,8 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
       F[D.win].hero.state='victory';const l=F[1-D.win].hero;if(l.hp<=0){l.hp=0;l.state='dead';}}
     return out;
   }
-  function duelFight(A,B,seed){
-    const D=duelStart(A,B,seed);while(!D.done)duelStep(D);
+  function duelFight(A,B,seed,opt){
+    const D=duelStart(A,B,seed,opt);while(!D.done)duelStep(D);
     let L2=D.log;if(L2.length>400)L2=L2.slice(0,200).concat(L2.slice(-200));
     return {win:D.win,time:+D.t.toFixed(1),log:L2,hp:[D.F[0].hero.max,D.F[1].hero.max],left:[Math.round(Math.max(0,D.F[0].hero.hp)),Math.round(Math.max(0,D.F[1].hero.hp))]};
   }
@@ -3218,26 +3254,30 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
      over, 30% comes back between rooms. Who falls first leaves first; the two who last longest meet in a duel.
      The same code runs on the server (mb_engine.js) and in the game, so anyone can check the result. */
   function mbKit(h,kit){h=Object.assign({},h);if(kit==='leather'){h.aps=(h.aps||1)*1.12;h.crit=(h.crit||0)+3;}else if(kit==='infernal'){h.atk=Math.round(h.atk*1.12);h.hp=Math.round(h.hp*0.96);}else if(kit==='guardian'){h.def=Math.round(h.def*1.1);h.hp=Math.round(h.hp*1.05);h.atk=Math.round(h.atk*1.05);}else{h.def=Math.round(h.def*1.2);h.hp=Math.round(h.hp*1.1);}return h;}
-  function mbRoomsHero(b,level){return mbKit(duelHero({cls:b.cls,path:b.path,level,skills:b.skills||{},inv:[],eq:{}}),b.kit);}
+  /* v422 «Комнаты»: the walk through the rooms is evened out between the classes (the shaman's chains made him clear ~35 % more rooms);
+     MBR_K scales attack and health for the rooms only — the final duel is fought by the hero as he is */
+  const MBR_K={shaman:0.67,executioner:1,fairy:1,pistoleer:1.08,candle:1.12};
+  function mbRoomsHero(b,level,walk){const h=mbKit(duelHero({cls:b.cls,path:b.path,level,skills:b.skills||{},inv:[],eq:{}}),b.kit);
+    const k=walk?(MBR_K[b.cls]||1):1;if(k!==1){h.atk=Math.round(h.atk*k);h.hp=Math.round(h.hp*k);if(h.max)h.max=Math.round(h.max*k);}return h;}
   function mbRoomsRun(builds,seed,level){
-    const R0=Math.max(3,Math.round(level/6)),STEP=level>=100?4:2,hs=builds.map(b=>mbRoomsHero(b,level));
-    const res=hs.map((h,i)=>{const rng=mulberry32((((seed>>>0)^Math.imul(i+1,0x9E3779B1))>>>0)||1);let hp=h.hp,T=0,w=0;
+    const R0=Math.max(3,Math.round(level/6)),STEP=level>=100?4:2,hs=builds.map(b=>mbRoomsHero(b,level)),hw=builds.map(b=>mbRoomsHero(b,level,1));   // rv 2 (v422/v421): MBR_K walk + rage final
+    const res=hw.map((h,i)=>{const rng=mulberry32((((seed>>>0)^Math.imul(i+1,0x9E3779B1))>>>0)||1);let hp=h.hp,T=0,w=0;
       for(;w<150;w++){let room=R0+w*STEP;if(room%10===0)room++;const f=createFight(h,room,'progress',rng);f.hero.hp=hp;let t=0;
         while(!f.done&&t<45){stepFight(f,1/20);t+=1/20;}T+=t;if(f.result!=='win')break;hp=Math.min(h.hp,f.hero.hp+h.hp*0.3);}
       return {w,T:Math.round(T*100)/100,room:(()=>{let r=R0+w*STEP;return r%10===0?r+1:r;})()};});
     // v296: everything is watched in real time — who falls first in time leaves first (the same time: fewer rooms first)
     const order=res.map((r,i)=>i).sort((a,b)=>res[a].T-res[b].T||res[a].w-res[b].w||a-b);
     const N=order.length;let fin=null;
-    if(N>=2){const a=order[N-2],b=order[N-1],fseed=((seed>>>0)^0x51ED27)>>>0,D=duelFight(hs[a],hs[b],fseed);
+    if(N>=2){const a=order[N-2],b=order[N-1],fseed=((seed>>>0)^0x51ED27)>>>0,D=duelFight(hs[a],hs[b],fseed,{rage:1});
       let win=D.win;if(win!==0&&win!==1)win=D.left[0]/D.hp[0]>=D.left[1]/D.hp[1]?0:1;
-      fin={a,b,seed:fseed,win:win===0?a:b,time:D.time};if(win===0){order[N-2]=b;order[N-1]=a;}}
+      fin={a,b,seed:fseed,win:win===0?a:b,time:D.time,rv:2};if(win===0){order[N-2]=b;order[N-1]=a;}}
     // the timeline in seconds of the battle: each one falls when his own fight ends; the last two are called to the final
     // 3 s after the third-from-last falls (or as soon as one of them falls), the duel plays at its own pace
     const T=[];let d0=0,end=0;
     if(N>=2){for(let k=0;k<N-2;k++)T.push(Math.round(res[order[k]].T*100)/100);
       const base=N>2?res[order[N-3]].T:0,tf=Math.min(res[order[N-2]].T,res[order[N-1]].T);d0=Math.round(Math.max(base,Math.min(base+3,tf))*100)/100;
       end=Math.round((d0+(fin?fin.time:0)+0.5)*100)/100;T.push(end);}
-    return {order,rooms:res.map(r=>r.w),times:res.map(r=>Math.round(r.T*100)/100),fin,T,d0,end};}
+    return {order,rooms:res.map(r=>r.w),times:res.map(r=>Math.round(r.T*100)/100),fin,T,d0,end,rv:2};}
   /* the prize: everyone who fought gets something; whoever hit harder gets a little more (and a better chance at the item) */
   const GR_DEMON_B=20;
   function grRewards(b,shares,rng,eff){const R=grRoom(eff||b),n=shares.length,tot=shares.reduce((a,x)=>a+x,0)||1;
@@ -3252,7 +3292,7 @@ const a=Math.floor(Math.min(h.max-h.hp,Math.round(amt)));
   return {capFx,SIGS,farmQuality,raidTryDmg,mulberry32,clamp,RARITIES,BOSS_TABLE,SHOP_TABLE,SLOTS,SLOT_RU,STAT_ORDER,STAT_INFO,TEMPLATES,TMAP,ENEMIES,
     M_CAP,mUnc,mCap,CLASSES,CLASS_ORDER,CLASS_PICK,SKILLS,SKMAP,classSkills,skillPoints,skillSpent,makeItem,rollRarity,sellPrice,buyPrice,itemScore,itemPower,fmtStat,xpNeed,levelBase,heroStats,grantXp,
     fuseSamples,MEL,KEL,CASTERS,CLASS_TRAIT,PCURVE,pcurve,FQ,normItem,pityK,statLimit,roomProps,roomLayout,fightProps,PATHS,PATH_LV,pathLv,pathOf,LATE_SK,LATE_LV,LATE_REQ,lateCap,lateOf,lateLvl,fxText,modVal,SETS,MODS,CLASS_ALL,dismantle,FORGE_TIERS,forgeCost,forgeItem,UP_MAX,upgradeCost,upgradeItem,downgradeItem,reforgeCost,reforgeItem,enchantCost,enchantItem,lockUnique,shopTable,fusePlan,fuseRoll,dropTable,isEliteFloor,BOSS_LUCK,ELITE_TABLE,
-    isBossRoom,bossTypeFor,roomMult,hasteOf,HASTE,roomSpawns,roomType,ROOM_TYPES,TYPE_ORDER,rateRoom,budgetFor,createFight,stepFight,rollRewards,RAID_BOSSES,raidRot,LANCE_T,duelFight,duelStart,duelStep,duelK,pwK,powerK,grLevels,grFor,grWin,grLo,grHi,grEff,grIsBoss,grRoom,grType,grBoss,grStart,grStep,grFight,grRewards,mbKit,mbRoomsHero,mbRoomsRun,WB_LO,WB_HI,WB_MIN,WB_MAX,WB_AW,WB_AH,wbLevels,wbFor,wbType,wbStart,wbFight,wbRewards,grOff,GR_AW,GR_AH,GR_T,GR_ENR,GR_ENR2,GR_HP,duelHero,duelPower,DUEL_K,DUEL_HP,FLOOR_W,FLOOR_H,HERO_X,HERO_Y};
+    isBossRoom,bossTypeFor,roomMult,hasteOf,HASTE,roomSpawns,roomType,ROOM_TYPES,TYPE_ORDER,rateRoom,budgetFor,createFight,stepFight,rollRewards,RAID_BOSSES,raidRot,LANCE_T,duelFight,duelStart,duelStep,duelK,MBR_K,pwK,powerK,grLevels,grFor,grWin,grLo,grHi,grEff,grIsBoss,grRoom,grType,grBoss,grStart,grStep,grFight,grRewards,mbKit,mbRoomsHero,mbRoomsRun,WB_LO,WB_HI,WB_MIN,WB_MAX,WB_AW,WB_AH,wbLevels,wbFor,wbType,wbStart,wbFight,wbRewards,grOff,GR_AW,GR_AH,GR_T,GR_ENR,GR_ENR2,GR_HP,duelHero,duelPower,DUEL_K,DUEL_HP,FLOOR_W,FLOOR_H,HERO_X,HERO_Y};
 })();
 </script>
 
@@ -3450,6 +3490,12 @@ window.EmberFS=(()=>{const W=window.Telegram&&window.Telegram.WebApp,tg=W&&W.ini
   N.giftFind=q=>call('/gift/find'+(q?'?q='+encodeURIComponent(q):''));N.giftSend=o=>call('/gift/send',o);N.giftTake=seen=>call('/gift/take',{seen:seen||0});
   N.starsBuy=(item,n,extra)=>call('/stars/buy',Object.assign({item,n},extra||{}));
   /* v216: a skip carries a one-time key, so a retry after a lost answer is never charged twice; no answer in 15 s counts as none */
+  N.stuck=o=>{if(!tg)return;try{fetch(API+'/ev',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Init-Data':tg.initData},body:JSON.stringify({ev:[],stuck:o})}).catch(()=>{});}catch(e){}};   // v443
+  N.wheelSpin=()=>Promise.race([call('/wheel/spin',{}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);   // v439
+  N.world=b=>{const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),7000);
+    return fetch(API+'/world',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','X-Init-Data':tg?.initData||''},body:JSON.stringify({...b,sid:N.sid})})
+      .then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).finally(()=>clearTimeout(timeout));};
+  N.fightGo=(m,room,key)=>Promise.race([call('/fight/go',{mode:m,room,key,sid:N.sid}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);   // v432
   N.starsSkip=k=>Promise.race([call('/stars/skip',{x:1,n:k||''}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),15000))]);
   /* a prepared message carries the card and the "Войти в башню" button; plain share link is the fallback */
   /* v406: the card always goes out pretty: shareMessage (Telegram 8.0+); where it is missing (desktop apps) the same card through
@@ -3509,7 +3555,7 @@ function setRestMs(ms){ms=Math.round(+ms);if(!isFinite(ms)||ms<0||ms>86400000||m
 /* v247: rest grows with the level: 1 min at the start, +30 s steps, the full value (the admin panel's) from level 20 */
 const REST_FULL_FL=100;   // v371: rest grows with the floor — none on floor 1, the full value (admin panel's) from floor 100
 const restFloor=()=>Math.max(1,((S&&S.maxCleared)||0)+1);
-function restMs(){const mx=COOLDOWN_MS,k=Math.max(0,Math.min(1,(restFloor()-1)/(REST_FULL_FL-1))),cr=(typeof clanP==='function'&&clanP().rest)||0;return Math.round(mx*k*(1-cr/100)/1000)*1000;}  // v289: a clan shortens rest
+function restMs(){if(window.OW_FLAGS?.phase==="full")return 0;const mx=COOLDOWN_MS,k=Math.max(0,Math.min(1,(restFloor()-1)/(REST_FULL_FL-1))),cr=(typeof clanP==='function'&&clanP().rest)||0;return Math.round(mx*k*(1-cr/100)/1000)*1000;}  // v289: a clan shortens rest
 function restTxt(ms){if(ms==null)ms=restMs(S?S.level:1);const s=Math.round(ms/1000);if(s<=0)return 'нисколько';if(s<60)return s+' с';const m=Math.floor(s/60),r=s%60;return m+' мин'+(r?' '+r+' с':'');}
 const cdDur=()=>(S&&S.cdEnd&&S.cdStart&&S.cdEnd>S.cdStart)?S.cdEnd-S.cdStart:Math.max(1,restMs(S?S.level:1));
 /* one save per Telegram account: a second account (a «twink») on the same phone starts its own hero.
@@ -6017,7 +6063,7 @@ function cloudOn(){return !!(window.EmberNet&&EmberNet.tg&&EmberNet.saveGet);}
 let syncWarned=false;function syncLost(){if(syncWarned)return;syncWarned=true;toast('Нет связи с сервером: прогресс не сохраняется в облаке. Перезапусти игру',null);}
 function cloudPush(keep){if(!cloudOn()||!cloudReady||!S||CLOUD.taken||CLOUD.bad)return;cloudDirty=false;const p=EmberNet.savePut({save:S,score:playScore(S),ts:S.savedAt||Date.now()},keep);if(p&&p.then)p.then(r=>{if(r&&r.wipe){wipeLocal(r.wipe);return;}if(r&&r.taken){lockOut(r.dev);return;}if(r&&r.bad){badSave(r.bad,r.stuck);return;}if(r&&r.ok)CLOUD.at=Date.now();if(!r&&!keep){cloudDirty=true;syncLost();}});}
 /* before a duel or a ghost fight the server must have this very hero, not the one from the last autosave */
-async function cloudFlush(){if(!cloudOn()||!S)return true;if(CLOUD.bad)return false;if(CLOUD.taken){lockOut();return false;}let r=null;try{r=await EmberNet.savePut({save:S,score:playScore(S),ts:Date.now()});}catch(e){}if(r&&r.wipe){wipeLocal(r.wipe);return false;}if(r&&r.taken){lockOut(r.dev);return false;}if(r&&r.bad){badSave(r.bad,r.stuck);return false;}if(!r){syncLost();return false;}cloudDirty=false;return true;}
+async function cloudFlush(){if(!cloudOn()||!S)return true;if(CLOUD.bad)return false;if(CLOUD.taken){lockOut();return false;}let r=null;try{r=await EmberNet.savePut({save:S,score:playScore(S),ts:Date.now()});}catch(e){}if(r&&r.wipe){wipeLocal(r.wipe);return false;}if(r&&r.taken){lockOut(r.dev);return false;}if(r&&r.bad){badSave(r.bad,r.stuck);return false;}if(!r){syncLost();return false;}if(r.reason==='permit'||r.reason==='session'){toast('Сервер отклонил прогресс боя. Проверь сессию',null);return false;}cloudDirty=false;return true;}
 setInterval(()=>{if(cloudDirty)cloudPush(false);},6000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){try{if(fight&&fight.f.done&&!fight.handled){fight.handled=true;finishFight();}}catch(e){}if(cloudDirty)cloudPush(true);}});  // v289: a won fight counts even if the app is closed during the victory pause
 /* v246: the server refused a save no honest game can make (edited by hand): the hero goes back to the last one the server kept */
@@ -6066,7 +6112,7 @@ async function cloudSync(){
     try{localStorage.setItem(SAVE_KEY,JSON.stringify(remote));if(SAVE_KEY!==SAVE_KEY_OLD)localStorage.setItem(SAVE_KEY_OLD,JSON.stringify(remote));}catch(e){}
     try{sessionStorage.setItem('ember.cloudLoaded','1');}catch(e){}
     if(cloudReload())return;}
-  cloudReady=true;CLOUD.at=Date.now();try{localStorage.removeItem('ember.crl');}catch(e){}if(!remote||lg>rg||playScore(S)>playScore(remote)||(R.dev&&R.dev!==EmberNet.dev))cloudPush(false);
+  cloudReady=true;if(window.WorldUI?.started)WorldUI.sync();CLOUD.at=Date.now();try{localStorage.removeItem('ember.crl');}catch(e){}if(!remote||lg>rg||playScore(S)>playScore(remote)||(R.dev&&R.dev!==EmberNet.dev))cloudPush(false);
 }
 /* the account was opened on another device: this one stops, nothing it does is saved any more */
 /* v395: «another device» was also shown when the same phone had the game open twice — Telegram keeps a second copy of the app
@@ -6089,7 +6135,7 @@ let S=null;
 const equipped=()=>S.inv.filter(it=>S.eq[it.slot]===it.uid);
 const isEq=it=>S.eq[it.slot]===it.uid;
 const stats=()=>{L.MEL.p=S.cls==='mage'?S.path:null;L.KEL.p=S.cls==='samurai'?S.path:null;return L.heroStats(S.level,equipped(),S.skills,S.cls,S.path);};
-const cdLeft=()=>Math.max(0,S.cdEnd-gNow());   // v410: the server's clock, not the phone's
+const cdLeft=()=>window.OW_FLAGS?.phase==="full"?0:Math.max(0,S.cdEnd-gNow());   // v410: the server's clock, not the phone's
 
 /* ============ SCENE ============ */
 const cv=document.getElementById('cv'),stageEl=document.getElementById('stage');
@@ -8645,7 +8691,22 @@ function duelResult(){setTimeout(questsRefresh,1500);
 }
 function duelCleanup(){if(!duel)return;SC.hero=duel.heroSave||SC.hero;SC.hero.state='idle';duel=null;busy=false;SC.fx=[];SC.floats=[];$('bossbar').hidden=true;$('mybar').hidden=true;$('clog').classList.remove('fighting');updateRoomHeader();updateFightBtn();}
 function duelReplay(d){duelScene(d);}
-stageEl.addEventListener('pointerdown',()=>{if(GRS&&!GRS.D.done){GRS.speed=GRS.speed===1?3:GRS.speed===3?6:1;toast(GRS.speed>1?'Бой группы ×'+GRS.speed:'Обычная скорость',null);return;}if(duel&&!duel.D.done){duel.speed=duel.speed>1?1:3;toast(duel.speed>1?'Дуэль ×3':'Обычная скорость',null);}});
+/* v420: in the tower a tap on a monster makes it the hero's target (a ring under its feet); a tap on it again lets go */
+function tapPick(ev){if(!fight||fight.f.done||duel||GRS||!SC.scale)return false;const f=fight.f;if(f.enemies.some(e=>e.rival))return false;
+  const r=cv.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*cv.width,y=(ev.clientY-r.top)/r.height*cv.height;
+  let best=null,bd=1e9;for(const e of f.enemies){if(e.hp<=0||e.state==='dead'||e.state==='spawn')continue;const R=Math.max(8,e.r||10),ex=SC.ox+e.x,fy=SC.oy+FY+e.y,cy=fy-R*1.1;
+    const dx=(x-ex)/(R+9),dy=(y-cy)/(R*1.3+11),d=dx*dx+dy*dy;if(d<=1&&d<bd){bd=d;best=e;}}
+  if(!best)return false;const h=f.hero;
+  if(h.pick===best){h.pick=null;}else{h.pick=best;h.target=best;try{SFX.play('click');}catch(_){}}
+  return true;}
+function pickTop(e){let hh=0;try{if(!RIGB[e.type]&&!BP[e.type]){const set=sprOf(e);hh=set&&set[0]&&set[0].height||0;}}catch(_){}return hh||Math.max(8,e.r||10)*2.8;}
+function drawPick(t,front){if(!fight||fight.f.done)return;const e=fight.f.hero.pick;if(!e||e.hp<=0||e.state==='dead')return;
+  const R=Math.max(8,e.r||10)+6,cx=SC.ox+e.x,cy=SC.oy+FY+e.y,ry=Math.max(4,R*0.4),n=Math.round(R*3),sp=t*1.6;
+  if(!front){for(let i=0;i<n;i++){const a=i/n*Math.PI*2;if(Math.floor((a+sp)*6/Math.PI/2*2)%2)continue;const x=Math.round(cx+Math.cos(a)*R),y=Math.round(cy+Math.sin(a)*ry);P('#2a1208',x,y+1,1,1);P('#ffd040',x,y,1,1);}return;}
+  const X=Math.round(cx),by=Math.round(cy-pickTop(e)-7-Math.abs(Math.sin(t*5))*2);
+  P('#2a1208',X-4,by-1,9,1);P('#2a1208',X-4,by,1,1);P('#2a1208',X+4,by,1,1);P('#ffd040',X-3,by,7,1);P('#2a1208',X-3,by+1,1,1);P('#2a1208',X+3,by+1,1,1);P('#ffb030',X-2,by+1,5,1);
+  P('#2a1208',X-2,by+2,1,1);P('#2a1208',X+2,by+2,1,1);P('#ff7a30',X-1,by+2,3,1);P('#2a1208',X-1,by+3,3,1);P('#ff7a30',X,by+3,1,1);P('#2a1208',X,by+4,1,1);}
+stageEl.addEventListener('pointerdown',ev=>{if(tapPick(ev))return;if(GRS&&!GRS.D.done){GRS.speed=GRS.speed===1?3:GRS.speed===3?6:1;toast(GRS.speed>1?'Бой группы ×'+GRS.speed:'Обычная скорость',null);return;}if(duel&&!duel.D.done){duel.speed=duel.speed>1?1:3;toast(duel.speed>1?'Дуэль ×3':'Обычная скорость',null);}});
 
 let busy=false;
 
@@ -8682,6 +8743,7 @@ function draw(){
   else if(fight&&fight.f.raid&&fight.f.enemies.some(e=>e.type==='ayanami')){reiState();}
   if(fight)for(const a of fight.f.allies)list.push({y:a.y,fn:()=>drawAlly(a,t)});
   if(fight)for(const z of fight.f.zones)if(!z.done)list.unshift({y:-999,fn:()=>drawZone(z,t)});
+  if(fight&&fight.f.hero.pick){list.unshift({y:-997,fn:()=>drawPick(t)});list.push({y:9999,fn:()=>drawPick(t,1)});}   // v420 the tapped target: a ring on the floor and an arrow over the head
   {const ML=[];if(fight&&fight.f.mines)ML.push(...fight.f.mines);if(duel)for(const f of duel.D.F)if(f.mines)ML.push(...f.mines);for(const m of ML)if(!m.dyn)list.unshift({y:-998,fn:()=>drawMine(m,t)});}
   if(duel){for(let i=0;i<2;i++){const f=duel.D.F[i];for(const a of f.allies)list.push({y:a.y,fn:()=>withSide(i,()=>drawAlly(a,t))});
     if(f.zones)for(const z of f.zones)if(!z.done)list.unshift({y:-999,fn:()=>withSide(i,()=>drawZone(z,t))});   /* v309: ground marks (the mage's comet) were not drawn in duels */
@@ -8814,10 +8876,11 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='417';
+const APP_VER='445';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
-function showErr(m){m=String(m||'').slice(0,140);if(m===errShown)return;errShown=m;try{toast('Ошибка (v'+APP_VER+'): '+esc(m),null);}catch(e){}}
+let lastErr='',lastErrAt=0;
+function showErr(m){m=String(m||'').slice(0,140);lastErr=m;lastErrAt=Date.now();if(m===errShown)return;errShown=m;try{toast('Ошибка (v'+APP_VER+'): '+esc(m),null);}catch(e){}}
 const stackOf=er=>{try{const L2=String(er&&er.stack||'').split('\n').map(x=>x.trim()).filter(x=>x.startsWith('at ')).map(x=>x.slice(3).split(' (')[0]);const u=[];for(const x of L2)if(u[u.length-1]!==x)u.push(x);return u.slice(0,4).join(' < ');}catch(e){return '';}};
 addEventListener('error',e=>showErr(e.message+(e.error?' @ '+stackOf(e.error):'')));addEventListener('unhandledrejection',e=>showErr(e.reason&&e.reason.message||e.reason));
 let loopSeen=performance.now();
@@ -8841,7 +8904,7 @@ function loop(ts){
   if(catchNote((ts-lastTs)/1000))lastTs=ts-16;
   try{loopBody(ts);if(CATCH>0)catchUp(240);}catch(e){console.error(e);showErr((e&&e.message)+' @ '+stackOf(e));if(fight&&!fight.handled&&fight.f.done){fight.handled=true;try{finishFight();}catch(e2){fight=null;busy=false;}}}
 }
-function loopBody(ts,unseen){
+function loopBody(ts,unseen){if(window.WorldUI?.active){lastTs=ts;return;}
   if(Music.started&&++musicTick%20===0)Music.set(musicKind());
   if(ts<lastTs-1)lastTs=ts-16;   // v409: a clock that jumped back never freezes the room
   const dt=Math.max(0,Math.min(0.05,(ts-lastTs)/1000));lastTs=ts;
@@ -8943,7 +9006,7 @@ function drainEvents(f0,list){
       case'miss':addFloat('DODGE!',SC.ox+e.x,SC.oy+FY+e.y-30,'#c8a0ff',1);SFX.play('miss');for(let i=0;i<4;i++)SC.particles.push({x:SC.ox+e.x+(Math.random()-0.5)*8,y:SC.oy+FY+e.y-8,vx:(Math.random()-0.5)*30,vy:-10,g:0,col:'#8a6ab0',life:0.3,t:0});break;
       case'poisoned':{const hx=SC.ox+h.x,hy=SC.oy+FY+h.y-16;for(let i=0;i<8;i++)SC.particles.push({x:hx+(Math.random()-0.5)*10,y:hy,vx:(Math.random()-0.5)*40,vy:-20-Math.random()*20,g:40,col:i%2?'#7be38a':'#3a8a2a',life:0.45,t:0});clog('Отравление!',null,'bad');break;}
       case'kill2':spawnBurst(e);break;
-      case'kill':spawnBurst(e);S.st.kills++;SFX.play('kill');if(L.ENEMIES[e.type].boss){SC.shake=6;clog(L.ENEMIES[e.type].ru+(e.type==='lich'?' рассыпается в прах!':' повержен!'),UI.crown,'gold');}break;
+      case'kill':spawnBurst(e);if(!f0)S.st.kills++;SFX.play('kill');if(L.ENEMIES[e.type].boss){SC.shake=6;clog(L.ENEMIES[e.type].ru+(e.type==='lich'?' рассыпается в прах!':' повержен!'),UI.crown,'gold');}break;
       case'allyHit':{const a=ev.a;addFloat(String(ev.dmg),SC.ox+a.x,SC.oy+FY+a.y-22,'#b8f0c8',1);break;}
       case'allyDie':{const a=ev.a;for(let i=0;i<14;i++)SC.particles.push({x:SC.ox+a.x+(Math.random()-0.5)*10,y:SC.oy+FY+a.y-8-Math.random()*12,vx:(Math.random()-0.5)*60,vy:-20-Math.random()*40,g:140,col:i%3?'#c8f0d8':'#6ef0a0',life:0.5+Math.random()*0.3,t:0});SFX.play('kill');break;}
       case'heroHit':{const hx=SC.ox+h.x,hy=SC.oy+FY+h.y-28;
@@ -9328,9 +9391,60 @@ function enterRoom(room,mode){SC.room=buildRoom(room);BFX.length=0;SC.fx=SC.fx.f
 /* v307/v308: each loss in a row on the same floor makes its monsters 18% weaker (health and damage): the 2nd try ×0.82,
    3rd ×0.64, 4th ×0.46, 5th ×0.28, then ×0.1 — a floor (bosses too) takes 1–5 tries, never 10+ */
 function pityDiff(room){const F=S.fails;return F&&F.r===room&&F.n>0?Math.max(0.1,1-0.18*F.n):1;}
+/* v432: a tower fight needs the server's permit — the rest is kept on the server, so a phone whose rest was zeroed by hand
+   fights nothing that counts. Asked once per fight; «wait N s» puts the real rest back on the button. */
+let fightGoOk=false,fightGoPending=false,fightGoAt=0;
+/* v443: «I tap Сражаться and nothing happens» (after the app was folded away right after a room). Whatever holds the button —
+   a permit answer that never came, a scene that never ended, a finished fight nobody closed — is let go here, the tap says
+   what it waits for, and the game tells the server (log «fight button stuck») so the real cause can be found. */
+let stuckSentAt=0;
+function fightUnstick(src){
+  const now=Date.now(),seq=(SC.seq||[]).length,modal=!$('modal').hidden;let why='';
+  if(fightGoPending&&now-fightGoAt>12000){fightGoPending=false;why='pend';}
+  if(fight&&fight.f&&fight.f.done&&!fight.handled){fight.handled=true;why+=' done';try{finishFight();}catch(e){fight=null;busy=false;}}
+  if(!fight&&busy&&!seq&&!modal&&!duel&&!GRS){busy=false;why+=' busy';}
+  if(why&&EmberNet.stuck&&now-stuckSentAt>60000){stuckSentAt=now;
+    EmberNet.stuck({src,why:why.trim(),seq,modal,cd:Math.round(cdLeft()/1000),hidden:document.hidden,room:S.room,v:APP_VER});}
+  return why;}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>fightUnstick('back'),1500);});
+/* v444: a tap on «Сражаться» that led to nothing (no fight, no rest, no window within 3 s) — or a tap on the button's place that
+   something else caught — is told to the server with the game's whole state, so the cause shows in the log («fight button»). */
+let resumedAt=0;document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumedAt=Date.now();});
+function fightState(){const bt=$('btnFight'),r=bt.getBoundingClientRect(),top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+  const desc=el=>el?(el.id?'#'+el.id:el.tagName.toLowerCase()+(el.className&&typeof el.className==='string'?'.'+el.className.split(' ').slice(0,2).join('.'):'')):'none';
+  return {fight:!!fight,done:!!(fight&&fight.f&&fight.f.done),handled:!!(fight&&fight.handled),busy,pend:fightGoPending,ok:fightGoOk,
+    seq:(SC.seq||[]).length,modal:!$('modal').hidden,mtxt:$('modal').hidden?'':($('modal').innerText||'').slice(0,50).replace(/\s+/g,' '),
+    cd:Math.round(cdLeft()/1000),btn:(bt.innerText||'').replace(/\s+/g,' ').slice(0,30),dis:!!bt.disabled,top:desc(top),onBtn:!!(top&&bt.contains(top)),
+    duel:!!duel,gr:!!GRS,auto:!!AUTO.on,ghost:!!(GHOST&&GHOST.card&&!GHOST.used),cloud:CLOUD.st,taken:!!CLOUD.taken,cls:S.cls||'',room:S.room,
+    err:lastErr&&Date.now()-lastErrAt<600000?lastErr.slice(0,100):'',back:resumedAt?Math.round((Date.now()-resumedAt)/1000):-1,hidden:document.hidden,v:APP_VER};}
+const fbSentAt={};
+function fightReport(kind,extra){const now=Date.now();if(!EmberNet.stuck||now-(fbSentAt[kind]||0)<60000)return;fbSentAt[kind]=now;const o=Object.assign({kind},fightState(),extra||{});window.__fbLast=o;EmberNet.stuck(o);}
+function fightTapWatch(){const t0=Date.now(),was={cd:S.cdEnd,modal:!$('modal').hidden,fight:!!fight};
+  setTimeout(()=>{const nothing=!fight&&!duel&&S.cdEnd===was.cd&&cdLeft()<=0&&$('modal').hidden===!was.modal&&!was.fight;if(nothing&&!was.modal&&modalAt<t0)fightReport('nothing');},3000);}
+document.addEventListener('pointerdown',ev=>{const bt=$('btnFight');if(!bt||bt.contains(ev.target)||document.hidden)return;
+  const r=bt.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)return;
+  if(($('modal')&&!$('modal').hidden)||(ev.target.closest&&ev.target.closest('#modal,.toast,#toast,#title')))return;   // an open window (or one closing) covers everything on purpose
+  const t=ev.target;fightReport('covered',{tgt:t?(t.id?'#'+t.id:t.tagName.toLowerCase()+'.'+String(t.className||'').split(' ').slice(0,2).join('.'))+' «'+String(t.innerText||'').slice(0,20).replace(/\s+/g,' ')+'»':''});},true);
+let fbDownAt=0,fbClickAt=0;   // a press on the button that never became a «click» (the browser swallowed it)
+document.addEventListener('pointerdown',ev=>{const bt=$('btnFight');if(!bt||!bt.contains(ev.target))return;const t=fbDownAt=Date.now();
+  setTimeout(()=>{if(fbClickAt<t&&!document.hidden)fightReport('noclick');},1200);},true);
+document.addEventListener('click',ev=>{const bt=$('btnFight');if(bt&&bt.contains(ev.target))fbClickAt=Date.now();},true);
+function fightGoNeeded(mode){return (mode==='progress'||mode==='farm')&&cloudOn()&&EmberNet.fightGo&&(!isAdmin()||window.OW_FLAGS?.phase==="full"||window.OW_FLAGS?.world);}
 function startFight(mode,room,xopts){
-  if(fight||busy||(cdLeft()>0&&mode!=='raid'))return;
+  if(window.WorldUI?.active||fight||busy||(cdLeft()>0&&mode!=='raid'))return;
   if(!S.cls||clsGone()){classPicker(true);return;}
+  if(fightGoNeeded(mode)&&!fightGoOk){if(fightGoPending)return;fightGoPending=true;fightGoAt=Date.now();
+    const key=Date.now().toString(36)+Math.random().toString(36).slice(2);
+    const ask=(tries)=>EmberNet.fightGo(mode,room,key).then(r=>{fightGoPending=false;
+        if(r?.energy)window.WorldUI?.energy(r.energy);
+        if(r?.reason){if(AUTO.on)autoStop('Автофарм приостановлен');if(r.reason==='energy')window.WorldUI?.shop();else toast(r.reason==='cooldown'?'Подожди секунду':'Не удалось начать бой. Проверь сохранение',null);return;}
+        if(r&&r.ok){fightGoOk=true;startFight(mode,room,xopts);return;}
+        if(r&&r.wait){S.cdStart=gNow();S.cdEnd=gNow()+r.wait*1000;persist();updateFightBtn();toast(`Отдых ещё идёт · ${r.wait} с`,null);return;}
+        toast('Нет связи с сервером — бой не начат',null);})
+      .catch(()=>{if(tries<2){setTimeout(()=>ask(tries+1),1200);return;}fightGoPending=false;toast('Нет связи с сервером — бой не начат',null);});
+    if(window.OW_FLAGS?.phase==='full')cloudFlush().then(ok=>{if(ok)ask(0);else{fightGoPending=false;if(AUTO.on)autoStop('Сохранение недоступно');}});
+    else ask(0);return;}
+  fightGoOk=false;
   SFX.init();
   const begin=()=>{
     const hs=stats(),pf=mode==='progress'&&!xopts&&!curOpts()?pityDiff(room):1,f=L.createFight(hs,room,mode,Math.random,xopts||curOpts()||(pf<1?{pity:pf}:null));
@@ -9379,6 +9493,7 @@ function finishFight(){$('clog').classList.remove('fighting');
       fixRecord();
       if(window.EmberNet){EmberNet.invalidate();EmberNet.onProgress({room:S.maxCleared,level:S.level,cls:(L.CLASSES[S.cls]||{}).ru||S.cls,kills:S.st.kills,bosses:S.st.bosses,wins:S.st.wins,losses:S.st.losses});}}
   } else {S.st.losses++;if(mode==='progress'&&!f.raid)GHOST=null;if(mode==='progress'&&!f.raid){S.fails=S.fails&&S.fails.r===room?{r:room,n:S.fails.n+1}:{r:room,n:1};res.pity=Math.round((1-pityDiff(room))*100);}}
+  if(win&&room===50&&mode==='progress'&&window.OW_FLAGS?.world)setTimeout(()=>cloudFlush().then(ok=>{if(ok)window.WorldUI?.sync();}),500);
   if(win)WH.pending=true; // one automatic spin per cleared room — nothing piles up
   if(window.EmberNet)EmberNet.haptic(!win?'lose':res.item&&res.item.rarity===4?'legend':f.boss?'boss':res.ups.length?'level':'hit');
   S.cdStart=gNow();S.cdEnd=S.cdStart+restMs(S.level);S.hpAfter=win?f.hero.hp:0;
@@ -9579,7 +9694,7 @@ function renderQuests(){const el=$('v-quest');if(!el)return;
   if(!QST){el.innerHTML='<h2>Задания</h2><p class="note">Загружаю задания…</p>';return;}
   const left=Math.max(0,QST.resetAt-gNow()),h=Math.floor(left/3600e3),m=Math.floor(left%3600e3/60e3);
   const card=q=>{const n=qN(q),dn=n>=q.goal;return `<div class="qcard px ${q.claimed?'qgot':dn?'qready':''}"><div class="qtop"><b>${esc(q.title)}</b>${q.claimed?'<span class="qok">✓ получено</span>':`<span class="qn">${n} / ${q.goal}</span>`}</div>
-    ${q.claimed?'':`<div class="qbar"><i style="width:${Math.round(100*n/q.goal)}%"></i></div>`}${!dn&&q.wait!=null?`<small class="qhint">Проверяем подписку — ещё около ${Math.max(1,Math.ceil(q.wait/60))} мин. Не отписывайся: бот напишет, когда награду можно забрать</small>`:!dn&&QHINT[q.id]?`<small class="qhint">${QHINT[q.id]}</small>`:''}
+    ${q.claimed?'':`<div class="qbar"><i style="width:${Math.round(100*n/q.goal)}%"></i></div>`}${!dn&&!q.claimed&&q.id==='d_nick'?`<small class="qhint">Telegram → Настройки → Изменить имя: допиши <b>@ebashnyagame</b> к имени или фамилии. Потом закрой и снова открой игру — так она увидит новое имя. Проверяется каждый день заново.</small>`:''}${!dn&&q.wait!=null?`<small class="qhint">Проверяем подписку — ещё около ${Math.max(1,Math.ceil(q.wait/60))} мин. Не отписывайся: бот напишет, когда награду можно забрать</small>`:!dn&&QHINT[q.id]?`<small class="qhint">${QHINT[q.id]}</small>`:''}
     <div class="qbot"><div class="qrw">${rewardChips(q.reward)}</div>${dn&&!q.claimed?`<button class="btn sm ember" data-act="q-claim" data-q="${q.id}" ${questBusy?'disabled':''}>Забрать</button>`:q.id==='a_channel'&&!dn?(q.wait!=null?`<span class="qwait">⏳ В процессе выполнения</span>`:`<button class="btn sm gold" data-act="q-chan">Перейти</button>`):!dn&&!q.claimed&&QGO[q.id]?`<button class="btn sm gold" data-act="q-go" data-q="${q.id}">Перейти</button>`:''}</div></div>`;};
   const order=a=>a.slice().sort((x,y)=>(qDone(y)&&!y.claimed)-(qDone(x)&&!x.claimed)||x.claimed-y.claimed);
   const D=order(QST.quests.filter(q=>q.daily)),A=order(QST.quests.filter(q=>!q.daily));
@@ -9712,11 +9827,13 @@ function starsModal(){
     <h2>Пополнить</h2>
     <p class="note" style="margin:0">${st.test||!starsOnline()?'Тестовый режим: звёзды начисляются просто по нажатию.':'Оплата звёздами Telegram: 1 '+STI()+' в игре = 1 звезда Telegram.'}</p>
     <div class="dbgrow starpacks">${(st.packs||STAR_PACKS).map(n=>`<button class="btn sm gold" data-act="st-top" data-n="${n}"><img src="${STAR_ICON}" alt="">${n}</button>`).join('')}</div>
+    ${window.OW_FLAGS?.phase==='full'?`<h2>Энергия</h2><p class="note">Сохранено пропусков · ${st.skips}. Обмен доступен при включённой конвертации.</p><button class="btn ember" data-act="ow-energy">Запас энергии</button>`:`
     <h2>Пропуск отдыха <small>осталось: <i id="stSkipsN">${st.skips}</i></small></h2>
     <p class="note" style="margin:0;text-align:left">После каждого боя герой отдыхает ${restTxt()}. Пропуск — сразу следующий бой: кнопка боя во время отдыха превращается в «Пропустить». Один пропуск — одна звезда.<br><b>С пропусками открывается автофарм</b> (кнопка «АВТО» слева от «Сражаться»): герой сам идёт вверх без отдыха, тратя по пропуску на бой.</p>
     <div class="skipbuy"><input type="range" id="skipN" min="1" max="100" value="${Math.min(100,Math.max(1,S.skipPick||10))}"><b id="skipNV">${Math.min(100,Math.max(1,S.skipPick||10))}</b></div>
     <button class="btn ember" data-act="st-skips" id="skipBuyBtn">Купить ${Math.min(100,Math.max(1,S.skipPick||10))} пропусков · ${Math.min(100,Math.max(1,S.skipPick||10))} ${STI()}</button>
     ${starsOnline()?`<button class="btn" data-act="gift-open">🎁 Подарить пропуски другу</button>`:''}
+    `}
     <h2>Что ещё за звёзды</h2>
     <ul class="starlist"><li>Сброс навыков — <b>${STAR_PRICE.reset} ${STI()}</b></li><li>Смена пути — <b>${STAR_PRICE.path} ${STI()}</b></li><li>Смена класса — ${st.class_free?'<b>первая бесплатно</b>, дальше':''} <b>${STAR_PRICE.class} ${STI()}</b></li><li>Удача перед боссом — <b>${STAR_PRICE.luck} ${STI()}</b></li></ul>
     <button class="btn" data-act="close" data-focus>Закрыть</button></div>`);
@@ -9796,7 +9913,7 @@ function lbAllDraw(me){const d=LBA.d,el=$('lbaL');if(!el)return;
   el.querySelectorAll('[data-lbp]').forEach(b=>b.onclick=()=>{LBA.page=Math.max(0,LBA.page+(+b.dataset.lbp));lbAllLoad();const sh=el.closest('.sheet');if(sh)sh.scrollTop=0;});
   if(me){const m=el.querySelector('li.me');if(m)m.scrollIntoView({block:'center'});}}
 let skipFor=null;
-function skipModal(why){skipFor=why||null;
+function skipModal(why){if(window.OW_FLAGS?.phase==='full'){closeModal();window.WorldUI?.shop();return;}skipFor=why||null;
   if(!starsOnline()&&!starsLocal()){openModal(`<div class="sheet px"><h3>Пропуск отдыха</h3><p class="note">Пропуски покупаются за звёзды, когда игра открыта в Telegram.</p><button class="btn" data-act="close" data-focus>Закрыть</button></div>`);return;}
   const st=STARS||{balance:0,skips:0},n0=Math.min(100,Math.max(1,S.skipPick||10));
   const lead=why==='more'?`Докупи пропуски заранее — например, чтобы оставить героя на <b>автофарме</b> надолго: каждый его бой тратит один пропуск, без отдыха между боями.`:why==='auto'?`<b>Автофарм</b> идёт на пропусках отдыха: герой сам поднимается по башне без отдыха, каждый бой — один пропуск. Проиграл — пробует ещё раз, два поражения подряд или кончились пропуски — останавливается.`
@@ -9815,16 +9932,16 @@ const skipBtnText=n=>`Купить ${n} ${plural(n,'пропуск','пропу�
    gives a lost room one more try, and stops after the second loss in a row. ---- */
 var AUTO={on:false,fails:0,room:0,farm:null};  /* farm: the floor autofarm climbs from when it was started on a farm run */
 /* autofarm runs on bought rest skips: no rest between its fights, one skip per fight; no skips — no autofarm */
-function autoOwned(){return !!(STARS&&STARS.skips>0);}
+function autoOwned(){return window.OW_FLAGS?.phase==="full"||!!(STARS&&STARS.skips>0);}
 function updAuto(){const b=$('btnAuto');if(!b)return;const own=autoOwned()||AUTO.on;{const pl=$('autoPlus');if(pl)pl.hidden=!own;}b.classList.toggle('locked',!own);b.classList.toggle('on',AUTO.on);
-  set($('autoL'),'innerHTML',!own?`АВТО<br><img class="sti" src="${LOCK_ICON}" alt="закрыто">`:AUTO.on?`АВТО<br>${STARS?STARS.skips:''}`:'АВТО<br>ВЫКЛ');}
+  set($('autoL'),'innerHTML',!own?`АВТО<br><img class="sti" src="${LOCK_ICON}" alt="закрыто">`:AUTO.on?`АВТО<br>${window.OW_FLAGS?.phase==='full'?'⚡':STARS?STARS.skips:''}`:'АВТО<br>ВЫКЛ');}
 function autoToggle(){
   if(!AUTO.on&&!autoOwned()){skipModal('auto');return;}
   AUTO.on=!AUTO.on;AUTO.fails=0;
   // started while farming: climb on from the farmed floor (21, 22, …) instead of jumping back to the record
   AUTO.farm=AUTO.on&&SC.mode==='farm'&&SC.room&&SC.room.room<=S.maxCleared?SC.room.room:null;
   autoMark();
-  updAuto();toast(AUTO.on?`Автофарм включён${AUTO.farm?' с этажа '+AUTO.farm:''} · пропусков: ${STARS.skips}`:'Автофарм выключен',TICKET_ICON);
+  updAuto();if(window.OW_FLAGS?.phase==='full'){toast(AUTO.on?'Автофарм включён · расходуется энергия':'Автофарм выключен',null);return;}toast(AUTO.on?`Автофарм включён${AUTO.farm?' с этажа '+AUTO.farm:''} · пропусков: ${STARS.skips}`:'Автофарм выключен',TICKET_ICON);
   if(AUTO.on){const day=new Date().toDateString();if(S.autoTip!==day){S.autoTip=day;persist();
     openModal(`<div class="sheet px px-gold"><div class="rw-title">Автофарм работает сам</div>
       <p class="note">Можно свернуть или даже закрыть приложение — бои продолжатся. Когда откроешь игру снова, герой догонит пропущенное время (до 3 часов).</p>
@@ -9835,7 +9952,7 @@ function autoStop(why){if(!AUTO.on)return;AUTO.on=false;AUTO.fails=0;AUTO.farm=n
    farmed floor); the next launch turns it back on once the title is gone and plays the missed time like a folded app (up to 3 h). */
 function autoMark(){if(!S)return;if(AUTO.on)S.autoRun={t:gNow(),farm:AUTO.farm};else delete S.autoRun;persist();}
 setInterval(()=>{if(AUTO.on&&S)S.autoRun={t:Date.now(),farm:AUTO.farm};},5000);
-function autoResume(tries){tries=tries||0;const R=S&&S.autoRun;if(!R||AUTO.on)return;
+function autoResume(tries){if(window.WorldUI?.active)return;tries=tries||0;const R=S&&S.autoRun;if(!R||AUTO.on)return;
   if(!S.cls||titleOn||CLOUD.taken||CLOUD.bad){delete S.autoRun;persist();return;}
   if(!STARS){if(tries<20)setTimeout(()=>autoResume(tries+1),1000);return;}
   if(!autoOwned()){delete S.autoRun;persist();toast('Автофарм остановлен: пропуски закончились',null);return;}
@@ -9849,7 +9966,7 @@ function autoAfter(res){if(!AUTO.on||(res.mode!=='progress'&&res.mode!=='farm'))
   AUTO.fails++;if(AUTO.fails>=2)autoStop(`Автофарм остановлен: два поражения подряд на комнате ${res.room}`);}
 let autoSkipping=false,autoAt=0,autoSkipAt=0;const AUTO_GAP=1250;
 /* catching up: wait for the skip (and its pacing) instead of burning the missed time on a resting hero */
-const autoHeld=()=>autoSkipping||(AUTO.on&&cdLeft()>0&&Date.now()<autoSkipAt);
+const autoHeld=()=>autoSkipping||fightGoPending||(AUTO.on&&cdLeft()>0&&Date.now()<autoSkipAt);   // v432: waiting for the fight permit too
 function autoTick(){if(!AUTO.on||!S||!S.cls)return;
   const m=$('modal');if(titleOn||duel||fight||busy||(!m.hidden&&m.dataset.lock))return;
   if(cdLeft()>0){
@@ -9894,7 +10011,8 @@ function updateRoomHeader(){
 
 /* ---- modal ---- */
 let modalClose=null;
-function openModal(html,onClose){const m=$('modal');if(m.dataset.lock==='taken')return;m.innerHTML=html;m.hidden=false;modalClose=onClose||null;const b=m.querySelector('[data-focus]');if(b)b.focus();if(window.EmberNet)EmberNet.nav({modal:true,tab});}
+let modalAt=0;
+function openModal(html,onClose){modalAt=Date.now();const m=$('modal');if(m.dataset.lock==='taken')return;m.innerHTML=html;m.hidden=false;modalClose=onClose||null;const b=m.querySelector('[data-focus]');if(b)b.focus();if(window.EmberNet)EmberNet.nav({modal:true,tab});}
 function closeModal(){const m=$('modal');if(m.hidden||m.dataset.lock==='taken')return;m.hidden=true;m.innerHTML='';const cb=modalClose;modalClose=null;if(cb)cb();if(window.EmberNet)EmberNet.nav({modal:!$('modal').hidden,tab});}
 
 function setSummary(hs){const e=Object.entries(hs.sets||{}).filter(([k,n])=>n>=2);if(!e.length)return '';
@@ -10299,7 +10417,15 @@ const fuseLuck=()=>Math.min(0.4,0.08*((S&&S.fuseFailsK&&S.fuseFailsK[fuseKey()])
 let forgeSlot='armor',forgeSet='',forgeTier=0,fuseSlot='weapon',fuseSel=[],fuseTarget='auto';
 /* v311: the fusion preview says which properties of the items in the crucible will NOT pass into the result */
 function fuseLost(sel,n){const gone=[];const seen=new Set();for(const it of sel)for(const k in it.stats)if(!(k in n.stats)&&!seen.has(k)){seen.add(k);const v=Math.max(...sel.map(i=>i.stats[k]||0)),I=L.STAT_INFO[k];gone.push(`${I?I.label:k} ${I&&I.pct?v+'%':v}`);}
-  return gone.length?`<div class="modl" style="color:#e88">Не перейдут: ${gone.join(', ')} — у вещи места для свойств: ${L.statLimit(n)}</div>`:'';}
+  /* v424: the eternal property, the enchantment and the weapon's element do not pass like the stats — say which ones are lost, before the fusion */
+  const lost=[],seen2=new Set(),nk=n.mod&&L.MODS[n.mod]?L.MODS[n.mod].fx:null,nl=n.lock?JSON.stringify(n.lock):'',ne=(L.TMAP[n.tid]||{}).elem;
+  for(const it of sel){const nm=esc(fixName(JSON.parse(JSON.stringify(it))).name);
+    if(it.lock&&JSON.stringify(it.lock)!==nl){const t='вечное свойство «'+L.fxText(it.lock,1)+'» ('+nm+')';if(!seen2.has(t)){seen2.add(t);lost.push(t);}}
+    if(it.mod&&it.fx&&L.MODS[it.mod]){const k=L.MODS[it.mod].fx;if(it.fx[k]!=null&&!(n.mod===it.mod&&n.fx&&n.fx[k]===it.fx[k])&&!(it.lock&&it.lock[k]!=null&&Object.keys(it.fx).length===1)){const t='чары «'+L.fxText({[k]:it.fx[k]},1)+'» ('+nm+')';if(!seen2.has(t)){seen2.add(t);lost.push(t);}}}
+    const el=(L.TMAP[it.tid]||{}).elem,E=el&&typeof ELEM_RU!=='undefined'&&ELEM_RU[el];if(it.slot==='weapon'&&E&&el!==ne){const t='стихия «'+E[0]+'» ('+nm+')';if(!seen2.has(t)){seen2.add(t);lost.push(t);}}}
+  let h=gone.length?`<div class="modl" style="color:#e88">Не перейдут: ${gone.join(', ')} — у вещи места для свойств: ${L.statLimit(n)}</div>`:'';
+  if(lost.length)h+=`<div class="modl" style="color:#e88">Пропадут: ${lost.join('; ')}. Вечное свойство и стихия остаются только у основы (самой сильной вещи), чары — одни, от самой сильной вещи с чарами.</div>`;
+  return h;}
 /* v402: the demonic / infernal / ashen result is random — show what it can come out as: the power range against the best item put in,
    a typical result, and what is lost for sure or may be lost (properties, the eternal property) */
 function fuseSpecialPrev(sel,target,SPC){const X=L.fuseSamples(sel,target,40);if(!X.length)return '';   // v403: no stats — only «stronger or not», the result stays a mystery
@@ -10323,7 +10449,7 @@ function fuseHtml(){
     if(P.item){const n=fixName(JSON.parse(JSON.stringify(P.item))),best=Math.max(...sel.map(i=>L.itemScore(i))),gain=Math.round((L.itemScore(n)/best-1)*100);
       card=`<div class="loot px fr${n.rarity} fprev"><div class="icn px px-in fr${n.rarity}"><img src="${itemIcon(n.tid)}" alt=""></div>
       <div class="info"><div class="rr rc${n.rarity}">${RN[n.rarity].name} · ур. ${n.ilvl} · сила ${gain>=0?'+':''}${gain}%</div><div class="nm rc${n.rarity}">${esc(n.name)}</div>${powerLine(n)}${statLines(n.stats)}${itemExtra(n,false)}${fuseLost(sel,n)}</div></div>`;}
-    else{const SPC={demon:['Демоническое оружие','Случайный демонический клинок: свойство стихии, вечное уникальное свойство и чары сразу. Лучшие значения из тигля переходят в него.'],
+    else{const SPC={demon:['Демоническое оружие','Случайный демонический клинок: свойство стихии, вечное уникальное свойство и чары сразу. Лучшие значения из тигля переходят в него. Вечные свойства, чары и стихии вещей из тигля не сохраняются — у клинка будут свои, случайные.'],
         infernal:['Инфернальная вещь',`Инфернальный ${L.SLOT_RU[fuseSlot].toLowerCase()} со своим огненным свойством. Лучшие значения из тигля переходят в него.`],
         ashen:['Пепельная вещь','Вещь пепельного сета — сильнейшая в игре, со своим свойством. Шанс очень мал. Лучшие значения из тигля переходят в неё.']}[P.target]||['',''];
       card=`<div class="loot px fr4 fprev"><div class="info"><div class="rr dmn">${SPC[0]}</div><p class="note" style="text-align:left;margin:4px 0 0">${SPC[1]}</p></div></div>`;card=fuseSpecialPrev(sel,P.target,SPC)||card;}
@@ -10635,12 +10761,24 @@ function choicePending(){if(!S||!S.cls)return false;if(!S.path&&S.level>=L.pathL
 function updateBadge(){const ch=choicePending(),hb=document.querySelector('.tab[data-tab="hero"]');if(hb)hb.classList.toggle('choice',ch);
   for(const [id,n] of [['hero',ch?(L.skillPoints(S)||'!'):L.skillPoints(S)],['quest',questsReady()+((typeof NFTS!=='undefined'&&NFTS)?NFTS.filter(x=>x.status==='new').length:0)],['path',worldBadge()]]){const b=document.querySelector(`.tab[data-tab="${id}"]`);if(!b)continue;let el=b.querySelector('.badge');if(n==='!'||n>0){if(!el){el=document.createElement('span');el.className='badge';b.appendChild(el);}el.textContent=n;el.classList.toggle('gold',id==='hero'&&ch);}else if(el)el.remove();}}
 let skillbarKey='';
+/* v434 «Умения: сам» — only the tower's own fights (not autofarm, raids, group or world bosses): the hero casts a skill when its
+   icon is tapped and otherwise waits; «авто» — as before. The choice is kept in the save (S.skMan). */
+const skManFight=()=>!!(fight&&!fight.f.done&&(fight.mode==='progress'||fight.mode==='farm')&&!fight.f.raid&&!AUTO.on);
 function updateSkillbar(){
   const bar=$('skillbar');if(!bar)return;const sk=fight&&!fight.f.done?fight.f.hero.sk:GRS&&GRS.me>=0&&!GRS.D.done&&GRS.D.F[GRS.me].hero.hp>0?GRS.D.F[GRS.me].hero.sk:null;
-  const key=sk?Object.keys(sk).join(','):'';
-  if(key!==skillbarKey){skillbarKey=key;bar.innerHTML=sk?Object.keys(sk).map(id=>`<div><img src="${SKI[L.SKILLS[id].icon]}" alt=""><i data-sk="${id}"></i></div>`).join(''):'';}
-  if(sk)for(const id in sk){const el=bar.querySelector(`[data-sk="${id}"]`);if(el)el.style.height=Math.max(0,Math.min(100,100*sk[id].t/sk[id].cd)).toFixed(0)+'%';}
+  const can=skManFight(),man=can&&!!S.skMan;if(fight&&fight.f){fight.f.manual=man?1:0;if(man&&!fight.f.castQ)fight.f.castQ={};}
+  const key=(sk?Object.keys(sk).join(','):'')+'|'+(can?1:0)+(man?1:0);
+  if(key!==skillbarKey){skillbarKey=key;bar.classList.toggle('man',man);
+    bar.innerHTML=sk?(can?`<div class="smt${man?' on':''}" data-smt="1" title="Умения: сам / авто">${man?'САМ':'АВТО'}</div>`:'')+Object.keys(sk).map(id=>`<div data-id="${id}"><img src="${SKI[L.SKILLS[id].icon]}" alt=""><i data-sk="${id}"></i></div>`).join(''):'';}
+  if(sk){const q=man&&fight.f.castQ||{};for(const id in sk){const el=bar.querySelector(`[data-sk="${id}"]`);if(el)el.style.height=Math.max(0,Math.min(100,100*sk[id].t/sk[id].cd)).toFixed(0)+'%';
+    if(man){const w=bar.querySelector(`[data-id="${id}"]`);if(w){w.classList.toggle('rd',sk[id].t<=0&&q[id]==null);w.classList.toggle('q',q[id]!=null);}}}}
 }
+document.addEventListener('pointerdown',ev=>{const bar=$('skillbar');if(!bar||!bar.contains(ev.target))return;
+  ev.stopPropagation();   // v435: the bar lies over the room — a tap on it must not pick a monster or speed the fight
+  if(ev.target.closest('[data-smt]')){ev.preventDefault();S.skMan=!S.skMan;persist();skillbarKey='';updateSkillbar();SFX.play('click');
+    toast(S.skMan?'Умения: сам — жми иконки, герой ждёт твоей команды':'Умения: авто — герой применяет их сам',null);return;}
+  const d=ev.target.closest('[data-id]');if(!d||!skManFight()||!S.skMan)return;ev.preventDefault();
+  const f=fight.f;f.castQ=f.castQ||{};f.castQ[d.dataset.id]=f.t+1.5;SFX.play('click');updateSkillbar();},true);
 
 /* ---- CLASS PICKER ---- */
 let pickSel=null;
@@ -10898,9 +11036,17 @@ function drawWheel(t){
   wg.fillStyle='#e0414f';for(let k=0;k<7;k++)wg.fillRect(cx-4+Math.ceil(k*0.6),cy-R-12+k,9-Math.ceil(k*1.2),1);wg.fillStyle='#ff8a94';wg.fillRect(cx-3,cy-R-12,2,1);
   for(const c of targets){const cg=ctx2(c);cg.clearRect(0,0,W,H);cg.drawImage(WCV,0,0);}
 }
+// v439: in Telegram the SERVER spins the wheel (/api/wheel/spin) — it then knows a «Сброс отдыха» or «+1 уровень» for sure;
+// gold and experience come in the server's amounts. Without an answer there is no spin (a local roll would be one the server
+// does not know about). Outside Telegram (no cloud) the wheel rolls here as before.
+function wheelSrv(){return cloudOn()&&EmberNet.wheelSpin&&!isAdmin();}
 function autoSpin(){
-  if(WH.spinning)return;SFX.init();
+  if(WH.spinning||WH.asking)return;SFX.init();
+  if(wheelSrv()){WH.asking=true;EmberNet.wheelSpin().then(r=>{WH.asking=false;if(!r||!r.ok||!(r.k>=0&&r.k<WHEEL.length))return;
+      WH.srv={gold:r.gold,xp:r.xp};autoSpinTo(r.k);}).catch(()=>{WH.asking=false;});return;}
   let x=Math.random()*WTOT,k=0;for(;k<WHEEL.length;k++){x-=WHEEL[k].w;if(x<=0)break;}k=Math.min(k,WHEEL.length-1);
+  WH.srv=null;autoSpinTo(k);}
+function autoSpinTo(k){if(WH.spinning)return;
   const sl=WHEEL[k],target=sl.a0+(sl.a1-sl.a0)*(0.2+Math.random()*0.6);
   let to=-Math.PI/2-target;while(to<WH.ang+Math.PI*2*5)to+=Math.PI*2;
   Object.assign(WH,{spinning:true,from:WH.ang,to,t0:SC.time,prize:k,lastSlice:-1});
@@ -10911,8 +11057,8 @@ function spinDone(){
   S.st.wheel=(S.st.wheel||0)+1;
   switch(sl.id){
     case'none':msg='Колесо: пусто';cls='';break;
-    case'gold':case'gold3':{const g2=Math.round((20+room*6)*(sl.id==='gold3'?3:1));S.gold+=g2;S.st.goldTotal+=g2;msg=`Колесо: +${g2} золота`;SFX.play('coin');break;}
-    case'xp':{const xp=Math.round((18+room*7)*1.2),ups=L.grantXp(S,xp);msg=`Колесо: +${xp} опыта`+(ups.length?` · уровень ${S.level}!`:'');if(ups.length){SFX.play('level');onGearChanged();}cls='good';break;}
+    case'gold':case'gold3':{const g2=WH.srv&&WH.srv.gold>0?WH.srv.gold:Math.round((20+room*6)*(sl.id==='gold3'?3:1));S.gold+=g2;S.st.goldTotal+=g2;msg=`Колесо: +${g2} золота`;SFX.play('coin');break;}
+    case'xp':{const xp=WH.srv&&WH.srv.xp>0?WH.srv.xp:Math.round((18+room*7)*1.2),ups=L.grantXp(S,xp);msg=`Колесо: +${xp} опыта`+(ups.length?` · уровень ${S.level}!`:'');if(ups.length){SFX.play('level');onGearChanged();}cls='good';break;}
     case'reset':S.cdEnd=0;S.hpAfter=null;msg='Колесо: отдых сброшен — сразу в бой!';SFX.play('buff');cls='good';break;
     case'item':{const it=L.makeItem(Math.random,room,L.rollRarity(Math.random,[0,31,42,25,2]),null,S.uid++);const sold=addItem(it);msg=`Колесо: <span class="rc${it.rarity}">${esc(it.name)}</span>`+(sold?` (сумка полна · +${sold} зол.)`:'');icon=itemIcon(it.tid);SFX.play('loot');break;}
     case'x2':S.boost=2;msg='Колесо: следующая победа даст ×2';SFX.play('buff');break;
@@ -11464,12 +11610,25 @@ function clanSection(){
     ${my.length?`<p class="note">Твоя заявка ждёт ответа главы. Подать новую можно, когда ответят или если отзовёшь эту.</p>`:''}
     <div class="row" style="margin-top:8px"><input id="clanQ" class="ninput" maxlength="20" placeholder="Название клана" value="${esc(clanQ)}" style="flex:1;min-width:0"><button class="btn" data-act="clan-search">Найти</button></div>
     <b class="dhead">${clanFound?'Найдено':'Лучшие кланы'} <small>нажми, чтобы открыть</small></b>${found?`<ol class="lb">${found}</ol>`:'<p class="note">Ничего не найдено.</p>'}${adm}</div>`;}
+/* v418: the clan name is checked right in the field by the same rule the server keeps in _CLAN_NAME — letters
+   (Cyrillic or Latin), digits, space, «_» and «-», 3..20 characters, and it must start and end with a letter or a
+   digit. A name that breaks the rule is never sent: the field shows why and «Создать» stays off. */
+const CLAN_NAME_RE=/^[0-9A-Za-zА-Яа-яЁё][0-9A-Za-zА-Яа-яЁё _-]{1,18}[0-9A-Za-zА-Яа-яЁё]$/;
+const clanNorm=v=>String(v==null?'':v).replace(/\s+/g,' ').trim();   // as on the server: runs of spaces become one, the ends are cut
+function clanNameErr(nm){if(nm.length<3)return'Название — от 3 до 20 символов';if(!CLAN_NAME_RE.test(nm))return'Только буквы, цифры, пробел, «_» и «-»; начать и закончить — буквой или цифрой';return'';}
+function clanNameHint(){const i=$('clanName'),h=$('clanNameHint'),b=$('clanCreateBtn');if(!i)return false;
+  const err=clanNameErr(clanNorm(i.value));
+  if(h)h.textContent=err;
+  if(b){b.disabled=!!err;b.style.opacity=err?'.5':'';}
+  return !err;}
 function clanNewModal(){const E=CLAN.emblems||[];clanEmb=clanEmb||E[0];
-  openModal(`<div class="sheet px px-gold"><h3>Новый клан</h3><p class="note">Название — от 3 до 20 букв и цифр. Стоимость: <b>${fmtN(CLAN.cost)}</b> золота (у тебя ${fmtN(S.gold)}).</p>
-    <input id="clanName" class="ninput" maxlength="20" placeholder="Название" style="width:100%;box-sizing:border-box">
+  openModal(`<div class="sheet px px-gold"><h3>Новый клан</h3><p class="note">Название — от 3 до 20: буквы, цифры, пробел, «_» и «-». Стоимость: <b>${fmtN(CLAN.cost)}</b> золота (у тебя ${fmtN(S.gold)}).</p>
+    <input id="clanName" class="ninput" maxlength="20" placeholder="Название" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box">
+    <p class="note" id="clanNameHint" style="margin:4px 0 0;min-height:1em"></p>
     <b class="dhead">Эмблема</b><div class="clembs">${E.map(e=>`<button class="clemb-b${e===clanEmb?' on':''}" data-act="clan-emb" data-e="${e}">${e}</button>`).join('')}</div>
-    <div class="row"><button class="btn gold" data-act="clan-create">Создать</button><button class="btn" data-act="close">Отмена</button></div></div>`);}
-async function clanCreate(){const nm=(($('clanName')||{}).value||'').trim();if(nm.length<3){toast('Название — от 3 букв',null);return;}
+    <div class="row"><button class="btn gold" id="clanCreateBtn" data-act="clan-create">Создать</button><button class="btn" data-act="close">Отмена</button></div></div>`);
+  const nmF=$('clanName');if(nmF){nmF.oninput=clanNameHint;clanNameHint();try{nmF.focus();}catch(e){}}}
+async function clanCreate(){const nm=clanNorm((($('clanName')||{}).value)||'');const bad=clanNameErr(nm);if(bad){toast(bad,null);return;}
   if(S.gold<CLAN.cost){toast('Не хватает золота',UI.coin);return;}
   await cloudFlush();let r=null;try{r=await EmberNet.clanCreate(nm,clanEmb);}catch(e){}
   if(!r||!r.ok){toast({name:'Такое название не подходит: только буквы, цифры, пробел и дефис',taken:'Клан с таким названием уже есть',level:`Клан можно создать с ${CLAN.lv} уровня`,gold:'Не хватает золота (сервер видит последнее сохранение — попробуй через минуту)',inclan:'Ты уже в клане',review:'Аккаунт на проверке'}[r&&r.reason]||'Не вышло создать клан',null);return;}
@@ -11482,6 +11641,7 @@ async function clanView(id,invite){let v=null;try{v=await EmberNet.clanGet(id);}
   const act=v.mine?'':C?(C.leader?`<button class="btn ember" data-act="cw-call" data-id="${esc(v.id)}" data-name="${esc(v.name)}">⚔ Вызвать на битву кланов</button>`:'')+'<p class="note">Чтобы вступить сюда, сначала выйди из своего клана.</p>':v.applied?`<div class="row"><i class="grok">Заявка отправлена</i><button class="btn sm" data-act="clan-unapply" data-id="${esc(v.id)}">Отозвать</button></div>`:v.n>=v.max?'<p class="note">Клан полон.</p>':`<button class="btn gold" data-act="clan-join" data-id="${esc(v.id)}">Подать заявку</button>`;
   openModal(`<div class="sheet px px-gold"><div class="clhead"><b class="clbig">${v.emblem}</b><div><b class="clname">${esc(v.name)}</b><small>ур. ${v.lv} · ${v.n}/${v.max} · рейтинг ${fmtN(v.rating)}</small>${cwWL(v)}</div></div>
     ${invite?'<p class="note">Тебя зовут в клан.</p>':''}<p class="note" style="margin:0 0 6px">Бонусы клана: ${esc(CLAN_PERK_TXT(v.perk||{}))}</p>
+    ${v.chat&&v.chat.url?`<button class="btn" data-act="clan-chat-open" data-u="${esc(v.chat.url)}">💬 Подробнее: ${v.chat.kind==='channel'?'канал':'чат'} клана${v.chat.title?' «'+esc(v.chat.title)+'»':''}</button>`:''}
     <b class="dhead">Топ игроков клана <small>лучший этаж</small></b><ol class="lb dlist">${mem}</ol>${act}<button class="btn" data-act="close">Закрыть</button></div>`);}
 const clanInviteOpen=id=>clanView(id,true);
 /* v342: the invite goes out as a card with a «Вступить в клан» button (like duels and group bosses), not as a bare link —
@@ -11504,8 +11664,13 @@ async function clanExpand(el){const cost=CLAN&&CLAN.expand_cost||10,big=CLAN&&CL
 async function clanDaily(){let r=null;try{r=await EmberNet.clanDaily();}catch(e){}if(r&&r.ok){SFX.play('coin');toast(`Клан: +${r.skips} ${plural(r.skips,'пропуск','пропуска','пропусков')} отдыха`,TICKET_ICON);try{starsRefresh();}catch(e){}}else toast(r&&r.reason==='taken'?'Сегодня уже забрано':'Нечего забирать',null);clanRefresh();}
 /* v338 БИТВЫ КЛАНОВ: the leader challenges another clan from its card; the other leader accepts or declines here.
    The battle is the server's (every member of both clans in one big hall, each clan from its side); here it is shown and its prize taken. */
+/* v433: the day's limit is the server's (per_day) — the text used to say «3» long after it became 5 */
+function cwErr(r,fb){const n=(r&&r.per_day)||(CW&&CW.per_day)||5;
+  if(r&&r.reason==='day')return `У вашего клана сегодня уже ${n} битв из ${n} — и вызванные, и принятые. Новые бои завтра, после 00:00 по Москве.`;
+  if(r&&r.reason==='day_them')return `У клана «${esc(r.name||'')}» сегодня уже ${n} битв из ${n} — принять их вызов можно завтра, после 00:00 по Москве.`;
+  return CW_ERR[r&&r.reason]||fb;}
 const CW_ERR={leader:'Это может только глава клана',none:'Вызова больше нет',few:'В каждом клане нужно хотя бы 3 участника',already:'Вызов этому клану уже отправлен',
-  many:'Слишком много неотвеченных вызовов — дождись ответов',day:'Сегодня у клана уже 3 битвы — продолжим завтра',engine:'Сервер не смог провести бой, попробуй ещё раз',
+  many:'Слишком много неотвеченных вызовов — дождись ответов',engine:'Сервер не смог провести бой, попробуй ещё раз',
   expired:'Вызов истёк',declined:'Вызов отклонён',done:'Эта битва уже прошла',running:'Бой уже идёт',slow:'Слишком часто — подожди немного'};
 function cwSide(c,col){return `<b style="color:${col}">${c.emblem} ${esc(c.name)}</b>`;}
 /* v343: in the list — each side's level and size, and the name opens the clan's card */
@@ -11513,17 +11678,19 @@ function cwSideL(c,col){return `<span class="cwside"${c.id&&c.lv?` data-act="cla
 function cwBlock(C){if(!CW)return '';const W=CW.wars||[];
   const rows=W.map(w=>{const mine=w.side,us=mine===1?w.b:w.a,them=mine===1?w.a:w.b,vs=`<span class="cwvs">${cwSideL(w.a,'#7ab8ff')}<i>против</i>${cwSideL(w.b,'#ff7a6a')}</span>`;
     if(w.status==='pending'){const h=Math.max(1,Math.ceil(w.left/3600));
+      if(mine===1&&w.them_day)return `<li class="cwrow"><div>${vs}<small>«${esc(them.name)}» сегодня уже провёл ${CW.per_day||5} битв · ответить можно завтра</small></div></li>`;
       if(mine===1)return `<li class="cwrow"><div>${vs}<small>Тебя вызвали · ответить можно ещё ${h} ч</small></div>${C.leader?`<span class="dbtns"><button class="btn sm ember" data-act="cw-yes" data-id="${w.id}">Принять</button><button class="btn sm" data-act="cw-no" data-id="${w.id}" aria-label="Отклонить">✕</button></span>`:'<i class="grok">ждёт главу</i>'}</li>`;
       return `<li class="cwrow"><div>${vs}<small>Ждём ответа «${esc(them.name)}» · ещё ${h} ч</small></div></li>`;}
     if(w.status==='done'){const won=w.win===mine,n=w.n||[0,0],al=w.alive||[0,0];
       return `<li class="cwrow"><div>${vs}<small>${won?'🏆 Победа':'💀 Поражение'} · ${n[0]} на ${n[1]} · в строю осталось ${al[w.win]}</small></div><span class="dbtns">${w.claim?`<button class="btn sm gold" data-act="cw-claim" data-id="${w.id}">Награда</button>`:w.nopay?`<small class="cwnopay" style="color:#9a90ab;align-self:center;max-width:90px;line-height:1.2">5 наград за день уже получено</small>`:''}<button class="btn sm" data-act="cw-watch" data-id="${w.id}">▶ Смотреть</button></span></li>`;}
     return `<li class="cwrow"><div>${vs}<small>${w.status==='declined'?'Вызов отклонён':w.status==='expired'?'Вызов истёк':'Бой идёт…'}</small></div></li>`;}).join('');
-  return `<b class="dhead">Битвы кланов <small>до ${CW.per_day||5} в день</small></b>${rows?`<ol class="lb cwlist">${rows}</ol>`:''}
+  const N=CW.per_day||5,T=Math.min(N,CW.today|0);
+  return `<b class="dhead">Битвы кланов <small>до ${N} в день</small></b><p class="note" style="margin:2px 0 6px;text-align:left">⚔ В день у клана до ${N} битв — и тех, что вы начали вызовом, и тех, где приняли чужой вызов. Сегодня: <b>${T} из ${N}</b>.</p>${rows?`<ol class="lb cwlist">${rows}</ol>`:''}
     <p class="note" style="margin:4px 0 8px;text-align:left">${C.leader?'Открой чужой клан в рейтинге и нажми «Вызвать на битву кланов». ':'Вызывать другие кланы может глава. '}В бою — все участники обоих кланов, каждый со своим классом, путём и силой героя. Победителям — золото, опыт, пыль, ядра (иногда эпический предмет) и опыт клану, проигравшим — треть. <b>Награду дают за 5 битв в день</b> — и за победы, и за поражения.</p>`;}
 async function cwCall(id){let r=null;try{r=await EmberNet.cwChallenge(id);}catch(e){}
-  if(!r||!r.ok){toast(CW_ERR[r&&r.reason]||'Не вышло отправить вызов',null);return;}closeModal();SFX.play('buff');toast('Вызов отправлен — глава того клана получит сообщение от бота',null);clanRefresh();}
+  if(!r||!r.ok){toast(cwErr(r,'Не вышло отправить вызов'),null);return;}closeModal();SFX.play('buff');toast('Вызов отправлен — глава того клана получит сообщение от бота',null);clanRefresh();}
 async function cwAnswer(id,ok){if(ok)toast('Идёт битва…',null);let r=null;try{r=await EmberNet.cwAnswer(id,ok);}catch(e){}
-  if(!r||!r.ok){toast(CW_ERR[r&&r.reason]||'Не вышло',null);clanRefresh();return;}
+  if(!r||!r.ok){toast(cwErr(r,'Не вышло'),null);clanRefresh();return;}
   await clanRefresh();if(ok&&r.war)cwWatch(r.war.id);else toast('Вызов отклонён',null);}
 async function cwClaim(id){let r=null;try{r=await EmberNet.cwClaim(id);}catch(e){}
   if(!r||!r.ok){toast(r&&r.reason==='claimed'?'Награда уже получена':'Не вышло забрать награду',null);clanRefresh();return;}
@@ -12068,10 +12235,12 @@ function renderPath(){
     ${row(UI.chest,'Найдено предметов',st.items)}${row(UI.crit,'Легендарных',st.legend)}
     ${row(UI.coin,'Золота добыто',st.goldTotal)}${row(UI.xp,'Уровень героя',S.level)}
   </div>
+  ${window.OW_FLAGS?.world?'<button class="btn ember" data-act="mmo-open">🌍 Открытый мир</button>':`
   <h2>Браузерная MMORPG</h2>
   <div class="panel px"><p class="note" style="text-align:left;margin:0 0 8px">Открой тот же персонаж в большом двумерном мире: один Telegram-аккаунт, один прогресс.</p>
-    <div class="row2"><button class="btn ember" type="button" data-act="mmo-open">Открыть сайт</button><button class="btn" type="button" data-act="mmo-scan">Сканировать QR</button></div>
+    <div class="row2"><button class="btn ember" type="button" data-act="mmo-open">Играть на сайте</button></div>
   </div>
+  `}
   `+friendsSection()+partnerSection();
 }
 let pathView='top';
@@ -13391,8 +13560,7 @@ document.addEventListener('click',ev=>{
   if(BAG_ACTS.has(a)&&towerLocked(a)){if((a==='sell'||a==='dismantle')){const it=S.inv.find(x=>x.uid===uid);if(it&&isEq(it)){toast('Надетую вещь можно продать после боя — сейчас только то, что в сумке',null);return;}}}
   else if((LOCKED_ACTS.has(a)||POWER_ACTS.has(a))&&towerLocked(a)){towerLockMsg();return;}
   switch(a){
-    case'mmo-scan':{mmoScanQr();break;}
-    case'mmo-open':{const url=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');if(!url){toast('Браузерная MMORPG ещё не настроена',null);break;}try{window.open(url,'_blank','noopener');}catch(e){location.href=url;}break;}
+    case'mmo-open':{if(window.OW_FLAGS?.world)window.WorldUI?.enter();else mmoOpenSite();break;}
     case'close':closeModal();break;
     case'item':{const itx=S.inv.find(x=>x.uid===uid);
       if(bagSel&&tab==='bag'&&el.closest('#v-bag .grid')&&itx){if(isEq(itx)){toast('Надетую вещь сначала сними');break;}
@@ -13466,6 +13634,7 @@ document.addEventListener('click',ev=>{
       starsCall('luck').then(r=>{if(!r)return;S.luckCharges=(S.luckCharges||0)+1;persist();updateRoomHeader();SFX.play('buff');toast('Удача заряжена: лут босса будет лучше',STAR_ICON);});break;}
     case'st-top':{const n=+el.dataset.n,test=!starsReal();starsCall('topup',n).then(r=>{if(r){toast(`+${n} ${STI()}${test?' (тест)':''}`,STAR_ICON);if(!starsModalSync())starsModal();}});break;}
     case'lb-all':lbAllOpen();break;case'lb-me':LBA.page=0;lbAllLoad(1);break;
+    case'ow-energy':closeModal();window.WorldUI?.shop();break;
     case'gift-open':giftModal();break;case'gift-self':skipModal('more');break;
     case'st-skips':{const n=Math.min(100,Math.max(1,+(($('skipN')||{}).value||1))),why=skipFor;skipFor=null;starsCall('skips',n).then(r=>{if(!r)return;setTimeout(questsRefresh,300);toast(`Куплено пропусков: ${n} · всего ${r.skips}`,TICKET_ICON);SFX.play('coin');
       if(why==='skip'){closeModal();useSkip();}else if(why==='auto'){closeModal();if(!AUTO.on)autoToggle();}else if(why==='more'){closeModal();updAuto();}else starsModal();});break;}
@@ -13531,7 +13700,7 @@ document.addEventListener('click',ev=>{
     case'clan-leave':confirmAsk('Выйти из клана?','Выйти',async()=>{try{await EmberNet.clanLeave();}catch(e){}CLAN=null;clanRefresh();});break;
     case'clan-kick':confirmAsk(`Исключить ${esc(el.dataset.name)} из клана?`,'Исключить',async()=>{let r=null;try{r=await EmberNet.clanKick(+el.dataset.uid);}catch(e){}clanRefresh();});break;
     case'cw-call':confirmAsk(`Вызвать клан «${esc(el.dataset.name)}» на битву? В бой выйдут все участники обоих кланов.`,'Вызвать',()=>cwCall(el.dataset.id));break;
-    case'cw-yes':confirmAsk('Принять вызов? Бой начнётся сразу, в нём участвуют все члены обоих кланов.','В бой!',()=>cwAnswer(el.dataset.id,1));break;
+    case'cw-yes':{const N=(CW&&CW.per_day)||5,T=(CW&&CW.today)|0,w=((CW&&CW.wars)||[]).find(x=>x.id===el.dataset.id);confirmAsk(`Принять вызов${w?` «${esc(w.a.name)}»`:''}? Бой начнётся сразу, в нём участвуют все члены обоих кланов.<br><br>Принятый бой тоже идёт в дневной лимит: у вас останется <b>${Math.max(0,N-T-1)} из ${N}</b>.`,'В бой!',()=>cwAnswer(el.dataset.id,1));break;}
     case'cw-no':cwAnswer(el.dataset.id,0);break;
     case'cw-watch':cwWatch(el.dataset.id);break;
     case'cw-claim':cwClaim(el.dataset.id);break;
@@ -13646,14 +13815,17 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
 document.addEventListener('pointerdown',ev=>{const c=ev.target;if(!c||c.id!=='shopcv')return;const r=c.getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*c.width,y=(ev.clientY-r.top)/r.height*c.height;
   SFX.init();for(let i=0;i<SHOP_N;i++){const [cx,cy]=CUB[i];if(x>=cx-3&&x<=cx+CUBW+3&&y>=cy-3&&y<=cy+CUBH+3){shopPick(i);return;}}
   if(x<90){shopTalk=QUOTES[Math.floor(Math.random()*QUOTES.length)];SFX.play('click');renderShop();}});
-$('btnFight').addEventListener('click',()=>{SFX.init();if(!fight&&cdLeft()>0){SFX.play('click');useSkip();return;}if(ghostOffer())return;startFight('progress',S.room);});
+$('btnFight').addEventListener('click',()=>{SFX.init();fightTapWatch();fightUnstick('tap');if(!fight&&cdLeft()>0){SFX.play('click');useSkip();return;}if(ghostOffer())return;
+  if(fightGoPending){toast('Ждём ответ сервера…',null);return;}
+  startFight('progress',S.room);});
 $('btnFarm').addEventListener('click',()=>{SFX.init();farmModal();});
 $('btnSkip').addEventListener('click',()=>{SFX.init();SFX.play('click');useSkip();});
 $('btnAuto').addEventListener('click',ev=>{SFX.init();SFX.play('click');if(ev.target.closest('#autoPlus')){skipModal('more');return;}autoToggle();});
 $('btnStars').addEventListener('click',()=>{SFX.init();SFX.play('click');starsModal();starsRefresh().then(starsModalSync);});
 $('btnGear').addEventListener('click',()=>{SFX.init();SFX.play('click');gearModal();});
 
-/* ---- браузерная MMORPG: сканирование и подтверждение привязки ---- */
+/* ---- браузерная MMORPG: вход в игру ---- */
+function mmoOpenSite(){const MMO=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');const W=window.Telegram&&window.Telegram.WebApp;if(!MMO||!W||!W.initData)return toast('Откройте игру из Mini App Telegram',null);const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;toast('Подключаем вашего персонажа…',null);fetch(MMO+'/api/link/launch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:W.initData}),cache:'no-store'}).then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'login failed');if(tab&&!tab.closed)tab.location.replace(data.url);else if(typeof W.openLink==='function')W.openLink(data.url);else location.href=data.url;}).catch(()=>{if(tab&&!tab.closed)tab.close();toast('Не удалось открыть игру. Попробуйте ещё раз.',null);});}
 function mmoExtractCode(text){text=String(text||'').trim();let code='';try{const p=JSON.parse(text);code=String(p.code||p.token||'');}catch(e){}if(!code){try{const u=new URL(text);code=new URLSearchParams(u.search).get('startapp')||'';if(code.startsWith('mmo_'))code=code.slice(4);}catch(e){}}if(!code){const m=text.match(/(?:^|[?&]startapp=)(mmo_[A-Za-z0-9_-]+|[A-Za-z0-9_-]{20,})/);code=m?(m[1].startsWith('mmo_')?m[1].slice(4):m[1]):text;}return /^[A-Za-z0-9_-]+$/.test(code)?code:'';}
 async function mmoConfirmCode(code){const MMO=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');const W=window.Telegram&&window.Telegram.WebApp;if(!MMO||!W||!W.initData)return toast('Откройте Mini App из Telegram',null);toast('Подключаем персонажа…',null);try{const r=await fetch(MMO+'/api/link/confirm',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-Init-Data':W.initData},body:JSON.stringify({initData:W.initData,code})});const d=await r.json();if(d&&d.ok)toast('Персонаж подключён к браузерной игре',UI.check);else toast(d&&d.error==='Link expired or already used'?'QR истёк или уже использован':'Не удалось подтвердить привязку',null);}catch(e){toast('Сервер MMORPG недоступен',null);}}
 async function mmoFallbackCamera(){if(!window.BarcodeDetector||!navigator.mediaDevices?.getUserMedia){toast('Камера недоступна. Используйте сканер Telegram',null);return;}const detector=new BarcodeDetector({formats:['qr_code']});const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});const old=document.getElementById('mmoCam');if(old)old.remove();const box=document.createElement('div');box.id='mmoCam';box.style.cssText='position:fixed;inset:0;z-index:200;background:#0f0c17;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px';box.innerHTML='<b style="color:var(--gold);margin-bottom:10px">Сканируй QR MMORPG</b><video autoplay playsinline muted style="width:min(92vw,420px);aspect-ratio:1;object-fit:cover;border:3px solid var(--gold);background:#000"></video><button class="btn" style="margin-top:12px" id="mmoCamClose">Отмена</button>';document.body.appendChild(box);const video=box.querySelector('video');video.srcObject=stream;let stopped=false;const stop=()=>{stopped=true;stream.getTracks().forEach(t=>t.stop());box.remove();};box.querySelector('#mmoCamClose').onclick=stop;await video.play();const tick=async()=>{if(stopped)return;try{const found=await detector.detect(video);if(found.length){const code=mmoExtractCode(found[0].rawValue);if(code){stop();await mmoConfirmCode(code);return;}}}catch(e){}requestAnimationFrame(tick);};tick();}
@@ -13765,6 +13937,13 @@ function start(data){
   if(window.EmberNet&&EmberNet.wbId)wbInvite=EmberNet.wbId();
   if(window.EmberNet&&EmberNet.clanId)clanInvite=EmberNet.clanId();
   if(window.EmberNet&&EmberNet.duelId){duelInvite=EmberNet.duelId();duelsOpen=EmberNet.duelsOpen();friendsOpen=!!(EmberNet.friendsOpen&&EmberNet.friendsOpen());}
+  if(cloudOn()&&window.OW_FLAGS&&(OW_FLAGS.world||OW_FLAGS.phase!=='off'))window.WorldUI?.init({
+    flush:cloudFlush, ready:()=>!!S?.cls&&!titleOn&&!busy&&!fight&&!duel&&!GRS&&!AUTO.on&&!fightGoPending&&!window.__mbBusy&&$('modal').hidden,
+    next:()=>S?.room||1, portrait:classPortrait, item:tid=>Object.hasOwn(L.TMAP,tid)?itemIcon(tid):null, classes:L.CLASSES, enemies:L.ENEMIES,
+    hero:(cls,state,t,anim)=>state==='dead'?mbFrames(cls).lying:mbFighterSprite({cls,state,fv:1,ph:0,anim,dur:.36},t),
+    mob:(type,id,t)=>{const a=sprOf({type,id});return a?.[Math.floor(t*5)%a.length];},
+    rng:L.mulberry32, props:mbProps, pay:starsPay, refresh:starsRefresh, notify:msg=>toast(msg,null)
+  });
   window.__lbCrown=UI.crown;
   setTimeout(duelRefresh,2500);
   setTimeout(()=>{try{mbBoot();}catch(e){}},900);   // v256: a giveaway link from the chat
@@ -13775,7 +13954,7 @@ function start(data){
     const W=mbWorld(ents,[],seed>>>0,'т',{fair:true});mbRun(W,{title:'т',prize:'т',prizes:[mbPz({t:'gold',n:1})],places:1,fair:true});return 'ok';},gc:b=>{try{return grCard(b);}catch(e){return 'ERR '+e.message;}},mbr:(n,lvl)=>{mbCss();mbClose();{const ov=document.createElement('div');ov.id='mbOv';document.body.appendChild(ov);}MBX.st={};const C=['knight','mage','shaman','fairy','pistoleer','candle','executioner','samurai'],builds=[];for(let i=0;i<n;i++){const c=C[i%C.length];builds.push({cls:c,path:'',skills:mbFill(c,'',{}).skills,kit:'steel'});}
     const seed=12345,R=L.mbRoomsRun(builds,seed,lvl),N=n,rowsR=R.order.slice(0,-1).map((v,k)=>[k,v,k===N-2?R.order[N-1]:-1,R.rooms[v],R.T[k]]);
     const ents=builds.map((b,i)=>({i,name:i?'bot'+i:'Я',cls:b.cls,path:b.path,skills:b.skills,kit:b.kit,me:i===0}));let t=-1;
-    mbRoomsView({ents,rows:rowsR,level:lvl,seed,d0:R.d0,fseed:R.fin?R.fin.seed:0,prize:1,started:true,fab:()=>R.fin?[R.fin.a,R.fin.b]:null,clock:dt=>(t+=dt*(window.__mbWarp||1)),opt:{title:'т',prize:1,prizes:[mbPz({t:'gold',n:1})],places:1,rooms:true}});return {T:R.times,rooms:R.rooms};},fx:()=>({S,L,fight:()=>fight,enterRoom,persist,fu:(sl,uids,t)=>{fuseSlot=sl;fuseSel=uids;fuseTarget=t;return fuseHtml();}}),dz:()=>({duelScene,mbFill,duelCleanup,grWatch,grCleanup,restMs}),art:()=>({itemIcon,UI,lookPortraitWide,myLook,L}),shareCards:()=>({ch:challengeCard(),du:duelCard()}),disc:()=>{const tid=curLook.tid,P=mStaffPx(tid);let r='';const ks=[...P.keys()].map(k=>k.split(',').map(Number));const x0=Math.min(...ks.map(k=>k[0])),x1=Math.max(...ks.map(k=>k[0])),y0=Math.min(...ks.map(k=>k[1])),y1=Math.max(...ks.map(k=>k[1]));for(let y=y0;y<=y1;y++){for(let x=x0;x<=x1;x++)r+=P.has(x+','+y)?'#':'.';r+='\n';}return JSON.stringify({tid,wk:mWK(),disc:mStaffDisc(tid),head:mStaffHead(tid),x0,y0})+'\n'+r;},seq:(cls,kit,hs)=>hs.map(o=>mbAs(cls,()=>{const c=mk(90,84),g0=g;g=ctx2(c);const fk=Object.assign({hitT:0,kind:L.CLASSES[cls].weapon,style:L.CLASSES[cls].style},o);const ps=poseFor(fk,o.t||0);try{drawRig(44,66,fk.face,ps,{t:o.t||0,look:curLook,front:fk.fv>0,glint:0,rig:mbRig(cls,kit),kind:fk.kind});}finally{g=g0;}return c.toDataURL();},kit)),hs:()=>{if(!fight)return '';const h=fight.f.hero;return JSON.stringify({s:h.state,a:+((h.anim||0)/(h.dur||1)).toFixed(2),fv:h.fv,face:h.face,st:h.style,x:Math.round(h.x),y:Math.round(h.y)});},idle:(cls,kit,front,n,dt)=>{const out=[];for(let i=0;i<n;i++){const t=i*(dt||0.05);out.push(mbAs(cls,()=>renderRigImg(front,90,70,mbRig(cls,kit),cls,t),kit).toDataURL());}return out;},mbAtk:(cls,kit)=>{for(const k in MBF)delete MBF[k];const F=mbFrames(cls,kit);return [1,-1].map(fv=>F.atk[fv].concat(F.idle[fv]).map(fr=>fr.c.toDataURL()));},cards:{grCard,duelCard,winnerCard,challengeCard},lookWide:lk=>lookPortraitWide(lk).toDataURL(),grRefresh:()=>grRefresh(),setSeason:v=>{SEASON=v;},setPathView:v=>setPathView(v),starsCall:(k,a)=>starsCall(k,a),setGRM:v=>{GRM=v;grBarUpd();},setSTARS:v=>{STARS=v;},grWatch:v=>grWatch(v),grSection:()=>grSection(),get GRS(){return GRS;},persist:()=>persist(),nftTest:items=>{NFTS=items;nftModal();},nftDrop:n=>nftShowDrop(n),SC,get S(){return S;},get AUTO(){return AUTO;},autoAfter:r=>autoAfter(r),get STARS(){return STARS;},updateFightBtn,setPick:v=>{pickSel=v;},get fight(){return fight;},closeModal,setTab,startFight,testRoom:r=>!!buildRoom(r),enterRoom:r=>enterRoom(r,'progress'),testArt:(lk)=>{const a=sideArt(lk);lookPortrait(lk);return !!a;},modalOpen:()=>!$('modal').hidden,vsTest:(a,b)=>openModal('<div class="sheet px px-gold"><div class="rw-title">VS</div>'+dvsPair(a,b)+'</div>')};
+    mbRoomsView({ents,rows:rowsR,level:lvl,seed,d0:R.d0,fseed:R.fin?R.fin.seed:0,rv:R.rv|0,prize:1,started:true,fab:()=>R.fin?[R.fin.a,R.fin.b]:null,clock:dt=>(t+=dt*(window.__mbWarp||1)),opt:{title:'т',prize:1,prizes:[mbPz({t:'gold',n:1})],places:1,rooms:true}});return {T:R.times,rooms:R.rooms};},fx:()=>({S,L,fight:()=>fight,SC:()=>SC,dbg:()=>({busy,pend:fightGoPending,ok:fightGoOk,cd:Math.round(cdLeft()/1000),seq:(SC.seq||[]).length,modal:!$('modal').hidden,btn:$('btnFight').innerText.replace(/\s+/g,' '),hidden:document.hidden,room:S.room,wins:S.st.wins,fight:!!fight,auto:!!AUTO.on}),fl:(a,b)=>fuseLost(a,b),spr:t=>{let f=SPR[t];for(let i=0;i<4&&f&&!(f instanceof HTMLCanvasElement);i++)f=f[0]||f.c||f.f||null;if(!f||!(f instanceof HTMLCanvasElement))return 'type:'+Object.prototype.toString.call(SPR[t]&&SPR[t][0])+' keys:'+Object.keys((SPR[t]&&SPR[t][0])||{}).join(',');const c=document.createElement('canvas');c.width=f.width;c.height=f.height;c.getContext('2d').drawImage(f,0,0);return c.toDataURL();},enterRoom,persist,fu:(sl,uids,t)=>{fuseSlot=sl;fuseSel=uids;fuseTarget=t;return fuseHtml();}}),dz:()=>({duelScene,mbFill,duelCleanup,grWatch,grCleanup,restMs}),art:()=>({itemIcon,UI,lookPortraitWide,myLook,L}),shareCards:()=>({ch:challengeCard(),du:duelCard()}),disc:()=>{const tid=curLook.tid,P=mStaffPx(tid);let r='';const ks=[...P.keys()].map(k=>k.split(',').map(Number));const x0=Math.min(...ks.map(k=>k[0])),x1=Math.max(...ks.map(k=>k[0])),y0=Math.min(...ks.map(k=>k[1])),y1=Math.max(...ks.map(k=>k[1]));for(let y=y0;y<=y1;y++){for(let x=x0;x<=x1;x++)r+=P.has(x+','+y)?'#':'.';r+='\n';}return JSON.stringify({tid,wk:mWK(),disc:mStaffDisc(tid),head:mStaffHead(tid),x0,y0})+'\n'+r;},seq:(cls,kit,hs)=>hs.map(o=>mbAs(cls,()=>{const c=mk(90,84),g0=g;g=ctx2(c);const fk=Object.assign({hitT:0,kind:L.CLASSES[cls].weapon,style:L.CLASSES[cls].style},o);const ps=poseFor(fk,o.t||0);try{drawRig(44,66,fk.face,ps,{t:o.t||0,look:curLook,front:fk.fv>0,glint:0,rig:mbRig(cls,kit),kind:fk.kind});}finally{g=g0;}return c.toDataURL();},kit)),hs:()=>{if(!fight)return '';const h=fight.f.hero;return JSON.stringify({s:h.state,a:+((h.anim||0)/(h.dur||1)).toFixed(2),fv:h.fv,face:h.face,st:h.style,x:Math.round(h.x),y:Math.round(h.y)});},idle:(cls,kit,front,n,dt)=>{const out=[];for(let i=0;i<n;i++){const t=i*(dt||0.05);out.push(mbAs(cls,()=>renderRigImg(front,90,70,mbRig(cls,kit),cls,t),kit).toDataURL());}return out;},mbAtk:(cls,kit)=>{for(const k in MBF)delete MBF[k];const F=mbFrames(cls,kit);return [1,-1].map(fv=>F.atk[fv].concat(F.idle[fv]).map(fr=>fr.c.toDataURL()));},cards:{grCard,duelCard,winnerCard,challengeCard},lookWide:lk=>lookPortraitWide(lk).toDataURL(),grRefresh:()=>grRefresh(),setSeason:v=>{SEASON=v;},setPathView:v=>setPathView(v),starsCall:(k,a)=>starsCall(k,a),setGRM:v=>{GRM=v;grBarUpd();},setSTARS:v=>{STARS=v;},grWatch:v=>grWatch(v),grSection:()=>grSection(),get GRS(){return GRS;},persist:()=>persist(),nftTest:items=>{NFTS=items;nftModal();},nftDrop:n=>nftShowDrop(n),SC,get S(){return S;},get AUTO(){return AUTO;},autoAfter:r=>autoAfter(r),get STARS(){return STARS;},updateFightBtn,setPick:v=>{pickSel=v;},get fight(){return fight;},closeModal,setTab,startFight,testRoom:r=>!!buildRoom(r),enterRoom:r=>enterRoom(r,'progress'),testArt:(lk)=>{const a=sideArt(lk);lookPortrait(lk);return !!a;},modalOpen:()=>!$('modal').hidden,vsTest:(a,b)=>openModal('<div class="sheet px px-gold"><div class="rw-title">VS</div>'+dvsPair(a,b)+'</div>')};
   const hot=window.claude&&window.claude.hot;if(hot&&hot.snapshot)hot.snapshot(()=>({save:S}));
 }
 const hot=window.claude&&window.claude.hot;
@@ -13784,10 +13963,46 @@ const hot=window.claude&&window.claude.hot;
 function tgGate(){const bot=window.EMBER_BOT||'',url=bot?`https://t.me/${bot}/${window.EMBER_APP||'game'}`:'https://t.me/';
   try{document.querySelectorAll('video,audio').forEach(v=>{try{v.pause();}catch(e){}});}catch(e){}
   const d=document.createElement('div');d.id='tgGate';
-  d.innerHTML=`<div class="tgg"><img src="title.jpg" alt="" onerror="this.remove()"><p>Башня открывается только в Telegram.</p><a class="go" href="${url}">Открыть в Telegram</a>${bot?`<small>@${esc(bot)}</small>`:''}</div>`;
+  d.innerHTML=`<div class="tgg"><img src="title.jpg" alt="eBashnya game" onerror="this.remove()">
+    <h1 style="margin:0;font:28px var(--f-disp,monospace);letter-spacing:2px;color:#ffc04a">eBashnya</h1>
+    <p>Башня открывается только в Telegram.</p>
+    <a class="go" href="${url}" target="_blank" rel="noopener noreferrer">Открыть в Telegram</a>
+    ${bot?`<small>@${esc(bot)}</small>`:''}
+    <div class="tgg-about">
+      <p style="font-size:13px;line-height:1.5;opacity:.85;margin:20px 0 10px">
+        <strong style="color:#ffc04a">eBashnya</strong> — RPG игра в Telegram с боевой системой, 8 уникальными классами, 500 этажами башни и адаптивным AI. Собирайте предметы, сражайтесь с боссами, участвуйте в дуэлях и рейдах.
+      </p>
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px;font-size:11px;opacity:.75">
+        <a href="https://t.me/emperort1me" target="_blank" rel="noopener noreferrer" style="color:#9ec4ff;text-decoration:none">📱 Разработчик: @emperort1me</a>
+        <button id="privacyBtn" style="background:none;border:0;color:#9ec4ff;text-decoration:underline;cursor:pointer;padding:0;font:inherit">🔒 Privacy Policy</button>
+      </div>
+    </div>
+  </div>
+  <div id="privacyModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:999999;align-items:center;justify-content:center;padding:16px">
+    <div style="background:#1a1522;border:2px solid #6e6862;max-width:480px;max-height:80vh;overflow-y:auto;padding:20px;color:#efe3cc;font-size:13px;line-height:1.6">
+      <h2 style="color:#ffc04a;font-size:18px;margin:0 0 12px">Privacy Policy</h2>
+      <p><strong>eBashnya</strong> — Telegram Mini App игра. Мы собираем только данные, необходимые для работы игры:</p>
+      <ul style="margin:8px 0;padding-left:20px">
+        <li>Ваш Telegram ID и имя пользователя (предоставляются Telegram WebApp API)</li>
+        <li>Игровой прогресс: уровень, предметы, статистика</li>
+        <li>История платежей Telegram Stars (для пропуска cooldown)</li>
+      </ul>
+      <p><strong>Мы не собираем:</strong> номера телефонов, email, платёжные данные (обрабатываются Telegram).</p>
+      <p><strong>Безопасность:</strong> данные хранятся в защищённой PostgreSQL базе данных. Доступ только у авторизованных систем.</p>
+      <p><strong>Контакты:</strong> <a href="https://t.me/emperort1me" target="_blank" rel="noopener noreferrer" style="color:#9ec4ff">@emperort1me</a></p>
+      <button id="privacyClose" style="margin-top:16px;padding:10px 24px;background:#e8762c;color:#1a0f08;border:0;font:inherit;font-weight:700;cursor:pointer;width:100%">Закрыть</button>
+    </div>
+  </div>`;
   const st=document.createElement('style');st.textContent=`html,body{background:#0b0910!important;margin:0;height:100%;overflow:hidden}#tgGate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#0b0910;color:#efe6d6;font-family:inherit;text-align:center;padding:16px}
-  .tgg{max-width:360px;display:flex;flex-direction:column;align-items:center;gap:14px}.tgg img{width:auto;max-width:100%;max-height:58vh;border-radius:6px;opacity:.9;image-rendering:pixelated}.tgg h1{margin:0;font:28px var(--f-disp,monospace);letter-spacing:2px;color:#ffc04a}.tgg p{margin:0;opacity:.85;font:15px var(--f-ui,sans-serif)}.tgg .go{display:inline-block;text-decoration:none;padding:14px 26px;background:#e8762c;color:#1a0f08;font:16px var(--f-disp,monospace);box-shadow:inset 0 -4px 0 #a84a14,0 0 0 3px #1a0f08}.tgg small{opacity:.55;font:13px var(--f-ui,sans-serif)}`;
-  document.head.appendChild(st);document.body.replaceChildren(d);}
+  .tgg{max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px}.tgg img{width:auto;max-width:100%;max-height:48vh;border-radius:6px;opacity:.9;image-rendering:pixelated}.tgg h1{margin:0;font:28px var(--f-disp,monospace);letter-spacing:2px;color:#ffc04a}.tgg p{margin:0;opacity:.85;font:15px var(--f-ui,sans-serif)}.tgg .go{display:inline-block;text-decoration:none;padding:14px 26px;background:#e8762c;color:#1a0f08;font:16px var(--f-disp,monospace);box-shadow:inset 0 -4px 0 #a84a14,0 0 0 3px #1a0f08}.tgg small{opacity:.55;font:13px var(--f-ui,sans-serif)}.tgg-about{margin-top:10px;padding-top:16px;border-top:1px solid rgba(255,192,74,0.15)}#privacyModal{display:none}#privacyModal.show{display:flex!important}`;
+  document.head.appendChild(st);document.body.replaceChildren(d);
+  setTimeout(function(){
+    var pb=document.getElementById('privacyBtn'),pm=document.getElementById('privacyModal'),pc=document.getElementById('privacyClose');
+    if(pb)pb.onclick=function(){pm.className='show'};
+    if(pc)pc.onclick=function(){pm.className=''};
+    if(pm)pm.onclick=function(e){if(e.target===pm)pm.className=''};
+  },100);
+}
 const DEV_HOST=location.protocol==='file:'||/^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|\[::1\])/.test(location.hostname);  // v385: the Claude preview hosts are gone — prod is only ebashnya.win and Telegram
 const TG_OK=!!(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData);
 /* ===== МАССОВАЯ БОЙНЯ: the battle simulation. The same text runs in the game and on the server (mb_engine.js, Node).
@@ -14589,7 +14804,7 @@ async function mbStart(){
     const seed=mbRandU32(),R=L.mbRoomsRun(builds,seed,lvl),TL=mbTimeline(N),rowsR=R.order.slice(0,-1).map((v,k)=>[k,v,k===N-2?R.order[N-1]:-1,R.rooms[v],R.T[k]]);
     const ents=entrants.map((e,i)=>({i,name:e.name,cls:e.cls,path:builds[i].path,skills:builds[i].skills,kit:builds[i].kit,me:!!e.me}));
     const PS2=(c.prizes||[c.prize]).slice(0,c.places||1).map(mbPz);let t=-3;
-    mbRoomsView({ents,rows:rowsR,level:lvl,seed,d0:R.d0,fseed:R.fin?R.fin.seed:0,prize:PS2[0].n,started:true,fab:()=>R.fin?[R.fin.a,R.fin.b]:null,clock:dt=>(t+=dt*(window.__mbWarp||1)),
+    mbRoomsView({ents,rows:rowsR,level:lvl,seed,d0:R.d0,fseed:R.fin?R.fin.seed:0,rv:R.rv|0,prize:PS2[0].n,started:true,fab:()=>R.fin?[R.fin.a,R.fin.b]:null,clock:dt=>(t+=dt*(window.__mbWarp||1)),
       opt:{title:c.title,prize:PS2[0].n,prizes:PS2,places:c.places||1,rooms:true}});
     return;}
   if(c.mode==='fair'){   // v318: the honest arena on this device — no draw, the battle itself decides
@@ -14858,7 +15073,7 @@ const MBR_HALL={};function mbRoomsHall(room,boss){if(!KIT_IMG)return null;const 
    gives each fighter's whole time, so his room ends exactly when the server's log says he fell. */
 const MBR_LIVE_MAX=12,MBR_DT=1/20,MBR_LIMIT=45;   // v404: MBR_LIMIT — the seconds a room may last (Logic.mbRoomsRun: past it the fighter is out)
 function mbrTimedOut(V,f){const r=V.pre&&V.pre.res[f.i];if(r&&r.to!=null)return r.to;const s=V.live&&V.live.get(f.i);return !!(s&&s.fight&&!s.fight.done&&s.tr>=MBR_LIMIT-0.5&&s.fight.hero.hp>0);}
-function mbrSim(f,lvl,seed){const h=L.mbRoomsHero({cls:f.cls,path:f.path,skills:f.skills,kit:f.kit},lvl);
+function mbrSim(f,lvl,seed,rv){const h=L.mbRoomsHero({cls:f.cls,path:f.path,skills:f.skills,kit:f.kit},lvl,(rv|0)>=2?1:0);   // v422: the rooms' walker (MBR_K); v426: only battles fought by these rules (rv 2), an old replay walks the old way
   return {h,lvl,rng:L.mulberry32((((seed>>>0)^Math.imul(f.i+1,0x9E3779B1))>>>0)||1),w:-1,hp:h.hp,T:0,tr:0,fight:null,room:0,end:false,
     fx:[],pa:[],fl:[],mf:[],mp:[],mfl:[],kf:[],kfl:[],wrap:null,prev:null,hold:0};}
 function mbrNext(s){const R0=Math.max(3,Math.round(s.lvl/6)),STEP=s.lvl>=100?4:2;s.w++;let room=R0+s.w*STEP;if(room%10===0)room++;
@@ -14883,7 +15098,7 @@ let MBR_RIG=null;
 function mbrAs(f,s,fn){mbAs(f.cls,()=>{S.st={kills:0};const r0=MBR_RIG;MBR_RIG=mbRig(f.cls,f.kit,f.path);try{mbrScene(s,fn);}finally{MBR_RIG=r0;}},f.kit,f.path);}   // v337: the path, and the fighter's rig for his wax double
 // the dry run: each fighter's whole time, a few fighters per frame
 function mbrPre(V){const P=V.pre;if(P.done||V.V0&&V.V0.rt)return;const t0=performance.now();
-  while(performance.now()-t0<6){if(!P.cur){if(P.i>=V.W.N){P.done=true;mbrOrder(V);return;}P.cur=mbrSim(V.W.f[P.i],V.lvl,V.seed);}
+  while(performance.now()-t0<6){if(!P.cur){if(P.i>=V.W.N){P.done=true;mbrOrder(V);return;}P.cur=mbrSim(V.W.f[P.i],V.lvl,V.seed,V.rv);}
     for(let n=0;n<400;n++)if(!mbrStep(P.cur)){const s=P.cur;P.res[P.i]={Tt:s.T,w:s.w,to:!!(s.fight&&!s.fight.done)};P.cur=null;P.i++;break;}}}
 // with every time known, who falls when (the server's own order) — used until its log says so
 function mbrOrder(V){const R=V.pre.res,N=V.W.N,ord=R.map((r,i)=>i).sort((a,b)=>R[a].w-R[b].w||R[a].T-R[b].T||a-b);ord.forEach((i,k)=>{V.W.f[i].kEst=k;});}
@@ -14937,7 +15152,7 @@ function mbRoomsView(cfg){window.__mbBusy=1;
    <div class="mbhud mbbot"><button class="mbbtn" data-mbc="prev">◀</button><button class="mbbtn" data-mbc="me"${W.me?'':' hidden'}>Моя</button><button class="mbbtn" data-mbc="pick">👁 Бойцы</button><button class="mbbtn" data-mbc="mid">Финал</button><button class="mbbtn" data-mbc="grid">Все</button><button class="mbbtn" data-mbc="next">▶</button></div>
    <div class="mbpick" id="mbPick" hidden><input id="mbPickQ" placeholder="Найти бойца…" autocomplete="off"><div class="mbpl" id="mbPickL"></div></div>
    <div class="mbban" id="mbBan"></div>`;
-  const o=mbOv(),cv=o.querySelector('#mbCv'),V={W,cv,q:null,dpr:Math.min(2,window.devicePixelRatio||1),mode:W.me?'me':'mid',time:0,opt:cfg.opt,cam:{x:0,y:0,z:0.5},duel:null};
+  const o=mbOv(),cv=o.querySelector('#mbCv'),V={W,cv,q:null,dpr:Math.min(2,window.devicePixelRatio||1),mode:W.me?'me':'mid',time:0,opt:cfg.opt,cam:{x:0,y:0,z:0.5},duel:null,rv:cfg.rv|0};
   MBX.V=V;Object.assign(V,{lvl,seed:(cfg.seed>>>0)||1,TL,pre:{i:0,cur:null,res:[],done:false},live:new Map(),lastT:performance.now(),V0});
   const fit=()=>{cv.width=Math.round(cv.clientWidth*V.dpr);cv.height=Math.round(cv.clientHeight*V.dpr);V.q=ctx2(cv);};fit();
   const onRs=()=>fit();window.addEventListener('resize',onRs);MBX.offRs=()=>window.removeEventListener('resize',onRs);
@@ -15023,7 +15238,7 @@ function mbRoomsDraw(V,roomOf,monsOf){const q=V.q,cv=V.cv,W=V.W,t=Math.max(0,W.t
     if(!det){q.fillStyle=f.alive?(f.me?'#ffd24a':MBR_COL[f.cls]||'#8a7aa8'):'#3a1a22';q.fillRect(X,Y,MBR_CW,MBR_CH);if(!f.alive){q.fillStyle='#6a2a34';q.fillRect(X+MBR_CW/2-30,Y+MBR_CH/2-8,60,16);}continue;}
     // v293: a room on screen plays its fighter's real gauntlet (the nearest dozen; the rest as before)
     let s=V.live.get(f.i);
-    if(!s&&f.alive&&liveOK.has(f)&&V.seed){s=mbrSim(f,V.lvl,V.seed);V.live.set(f.i,s);}
+    if(!s&&f.alive&&liveOK.has(f)&&V.seed){s=mbrSim(f,V.lvl,V.seed,V.rv);V.live.set(f.i,s);}
     if(s&&!s.fight&&!s.end)mbrNext(s);   // v329: the first room is laid out before the start — the fighter and the monsters just stand under the title
     if(s&&(liveOK.has(f)||!f.alive&&liveN<LMAX)){liveN++;s.seen=V.time;const tg=mbrTarget(V,f,f.alive?t:Math.max(t,f.deadT||0)+99);
       if(s.T+MBR_DT<=tg&&stepBud>0)stepBud-=mbrAdvance(V,f,s,tg,Math.min(stepBud,s.T+2<tg?Math.min(2000,Math.ceil((tg-s.T)/MBR_DT)):12));}
@@ -15055,9 +15270,9 @@ function mbRoomsDraw(V,roomOf,monsOf){const q=V.q,cv=V.cv,W=V.W,t=Math.max(0,W.t
 /* the final: the two who held out longest, their duel replayed from the server's seed (the same engine, the same blows) */
 function mbRoomsDuel(V,cfg,a,b,TL){const W=V.W,lvl=cfg.level||30,A=W.f[a],B=W.f[b];
   const hs=[A,B].map(f=>L.mbRoomsHero({cls:f.cls,path:f.path,skills:f.skills,kit:f.kit},lvl));
-  const pre=L.duelStart(hs[0],hs[1],cfg.fseed>>>0);while(!pre.done)L.duelStep(pre);
+  const pre=L.duelStart(hs[0],hs[1],cfg.fseed>>>0,{rage:(cfg.rv|0)>=2});while(!pre.done)L.duelStep(pre);
   const rt=!!(V.V0&&V.V0.rt),t0=W.t,t1=rt?t0+pre.t+1.2:TL.D,sp=rt?1:Math.max(0.5,pre.t/Math.max(4,t1-t0-1.5));
-  const D=L.duelStart(hs[0],hs[1],cfg.fseed>>>0);
+  const D=L.duelStart(hs[0],hs[1],cfg.fseed>>>0,{rage:(cfg.rv|0)>=2});
   // v296: the final is the game's own duel — the same engine, steps, blows, skills and pictures as a duel in the tower
   V.duel={a,b,A,B,D,t0,t1,sp,win:pre.win===0||pre.win===1?pre.win:(pre.F[0].hero.hp/pre.F[0].hero.max>=pre.F[1].hero.hp/pre.F[1].hero.max?0:1),
     over:false,fx:[],pa:[],fl:[],mf:[],mp:[],mfl:[],kf:[],kfl:[],wr:[null,null],lastT:performance.now()};
@@ -15093,7 +15308,7 @@ function mbRoomsServer(st,ro){MB_LATE_ON=!!((st.conds||{}).late);
   const fighters=st.fighters||[],myIdx=st.me&&st.me.joined?st.me.idx:-1,ents=mbRoomsEnts(fighters,myIdx);
   const RP=st.status==='done'&&(ro&&ro.replay||(mbNow()-st.startAt)/1000>1);let rt=0,FAB=st.fab||null,D0=st.d0!=null?st.d0:null;
   MBS.logN=(st.log||[]).length;
-  const V=mbRoomsView({ents,rows:st.log||[],level:st.level||30,seed:st.seed,d0:st.rt||(st.log||[]).some(r=>r[4]!=null)||D0!=null?()=>D0:null,fseed:st.fseed,prize:st.prize,started:true,fab:()=>FAB,
+  const V=mbRoomsView({ents,rows:st.log||[],level:st.level||30,seed:st.seed,d0:st.rt||(st.log||[]).some(r=>r[4]!=null)||D0!=null?()=>D0:null,fseed:st.fseed,rv:st.rv|0,prize:st.prize,started:true,fab:()=>FAB,
     clock:dt=>RP?(rt+=dt*(V&&V.sp||1)):(mbNow()-st.startAt)/1000,
     opt:{title:st.title,prize:st.prize,prizes:(st.conds||{}).prizes||[{n:st.prize,i:(st.conds||{}).pimg||''}],places:(st.conds||{}).places||1,hash:st.hash,server:true,rooms:true,winner:st.winner}});
   if(RP){V.sp=1;const o=mbOv(),bar=document.createElement('div');bar.className='mbhud mbrp';

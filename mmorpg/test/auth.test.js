@@ -36,3 +36,11 @@ test('browser session signature and expiry are enforced', () => {
   assert.equal(verifySession(token, secret).telegramId, 123);
   assert.equal(verifySession(`${token}-invalid`, secret), null);
 });
+
+test('rejects sessions without expiration, missing account, or trailing data', () => {
+  const secret = 'testing-only';
+  const exp = Math.floor(Date.now()/1000)+60;
+  assert.equal(verifySession(signSession({sid:'s',telegramId:123},secret),secret),null);
+  assert.equal(verifySession(signSession({sid:'s',exp},secret),secret),null);
+  assert.equal(verifySession(signSession({sid:'s',telegramId:123,exp},secret)+'.extra',secret),null);
+});

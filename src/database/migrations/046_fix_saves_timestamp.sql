@@ -10,14 +10,9 @@ BEGIN
         AND column_name = 'ts' 
         AND data_type IN ('timestamp without time zone', 'timestamp with time zone')
     ) THEN
-        DROP TABLE IF EXISTS app_saves CASCADE;
-        
-        CREATE TABLE app_saves (
-            uid BIGINT PRIMARY KEY,
-            data TEXT,
-            score DOUBLE PRECISION,
-            ts BIGINT
-        );
+        -- Save requests compare millisecond timestamps (Date.now). Preserve all legacy saves.
+        ALTER TABLE app_saves ALTER COLUMN ts DROP DEFAULT;
+        ALTER TABLE app_saves ALTER COLUMN ts TYPE BIGINT USING (EXTRACT(EPOCH FROM ts) * 1000)::BIGINT;
     END IF;
 END $$;
 

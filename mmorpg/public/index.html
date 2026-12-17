@@ -73,16 +73,58 @@
     #qr { width: 320px; max-width: 100%; aspect-ratio: 1; border-radius: 8px; background: white; }
     #status { min-height: 24px; color: #bdc7dd; }
   </style>
+  <style>
+    @font-face { font-family: EmberPixel; src: url('/bot/ember_400.ttf') format('truetype'); font-weight:400; font-display:swap; }
+    @font-face { font-family: EmberPixel; src: url('/bot/ember_700.ttf') format('truetype'); font-weight:700; font-display:swap; }
+    :root { --void:#0f0c17; --panel:#241e31; --panel2:#30263f; --inset:#17121f; --line:#0a0710; --text:#f0e7d3; --muted:#a59cb8; --gold:#f4c95d; --ember:#f08a3c; --life:#e0414f; }
+    body { font-family:EmberPixel,ui-monospace,monospace; background:radial-gradient(ellipse at 50% 45%,#292039 0%,#15101e 50%,#0b0910 100%); }
+    .top-hud { background:linear-gradient(180deg,#30263f,#211a2d); border-bottom:3px solid #09070e; box-shadow:inset 0 -2px #554364,0 5px 16px #08060cb0; }
+    .hero-frame { border-color:#806744; box-shadow:0 0 0 2px #0a0710,0 0 14px #f4c95d30; }
+    .hero-face { width:32px; height:28px; object-fit:contain; image-rendering:pixelated; clip-path:none; background:none; }
+    .level-box { border-color:#58466f; box-shadow:inset 0 0 0 2px #241e31,0 0 0 1px #0a0710; }
+    .hp-box { border:2px solid #09070e; box-shadow:inset 0 0 0 1px #493345; }
+    .hp-box i { left:0;top:0;bottom:0;background:linear-gradient(90deg,#bd293b,#f2645b);box-shadow:inset 0 2px #ff9a8b; }
+    .gold-box { min-width:52px; height:38px; display:flex; align-items:center; justify-content:center; gap:4px; padding:0 7px; color:var(--gold); background:#17121f; border:2px solid #58466f; box-shadow:inset 0 0 0 1px #09070e; }
+    .gold-box span { color:#f4c95d; }.gold-box b { font-size:12px; }
+    .world { background:#1b3526; }
+    .tabs { background:linear-gradient(180deg,#30263f,#211a2d); border-top-color:#09070e; box-shadow:inset 0 3px #554364,0 -5px 16px #08060cb0; }
+    .tab { background:#191421; border-color:#433550; font-family:inherit; }
+    .tab.on { background:linear-gradient(#ffe08b,#eb873e); border-color:#c79138; }
+    .tab-icon { border-radius:3px; border-color:#665178; box-shadow:inset 0 0 0 1px #17121f; }
+    .panel { background:rgba(31,25,42,.98); border-color:#0a0710; box-shadow:0 0 0 3px #5a4968,0 14px 42px #000b; }
+    .panel-head { background:linear-gradient(90deg,#17121f,#292136); border-bottom-color:#0a0710; }
+    .panel-head b { text-shadow:2px 2px #492c14; }
+    .info-card,.stat,.item-slot { background:linear-gradient(135deg,#211a2d,#17121f); border-color:#44344f; box-shadow:inset 0 0 0 1px #0c0912; }
+    .portrait { background:radial-gradient(circle at 50% 38%,#685180,#21182e 70%); border-color:#a07b49; }
+    .portrait-canvas { width:56px;height:56px;image-rendering:pixelated; }
+    .menu-btn { background:linear-gradient(110deg,#352a46,#282035); border-color:#51405f; }
+    .chat-row input,.chat-log { border-color:#44344f; }
+    .joystick { background:radial-gradient(circle,#57446d88,#0f0c1788 68%); border-color:#f4c95d77; box-shadow:0 0 0 3px #0a071077; }
+    .joystick i { background:linear-gradient(135deg,#ffe28a,#eb873e); }
+    .action-pad button { background:linear-gradient(145deg,#493954,#211a2d); border-color:#f4c95d99; box-shadow:0 4px 0 #0a0710,0 0 18px #f4c95d22; }
+    .world-status { position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:7px 12px;color:#fff0c8;background:#18121fe8;border:2px solid #715633;box-shadow:0 3px 0 #09070e;font-size:11px;text-align:center;pointer-events:none;opacity:0;transition:opacity .2s; }
+    .world-status.show { opacity:1; }
+    #link { background:radial-gradient(ellipse at 50% 38%,#3b2e4c,#130f1a 72%); }
+    .card { position:relative;overflow:hidden;padding:28px 24px;background:linear-gradient(145deg,#30263f,#1c1626);border:4px solid #0a0710;box-shadow:0 0 0 3px #6b536d,0 20px 70px #000b; }
+    .card:before { content:"";position:absolute;inset:8px;border:1px solid #f4c95d36;pointer-events:none; }
+    .card h1 { color:var(--gold);font-size:21px;text-shadow:3px 3px #4d2a15; }
+    .card p { color:var(--muted);font-size:12px;line-height:1.6; }
+    #qr { padding:8px;border:3px solid #f4c95d;background:#fff;border-radius:0;box-shadow:0 0 0 3px #0a0710; }
+    #status { color:#d5c6e8;font-size:11px; }
+    @media (max-width:760px) { .top-hud { grid-template-columns:minmax(0,1fr) auto minmax(74px,22vw) auto;gap:5px;padding:5px 7px; } .gold-box{min-width:45px;padding:0 4px}.gold-box b{font-size:10px}.hero-name b{max-width:110px;font-size:12px}.hero-name small{font-size:9px}.level-box{min-width:42px}.hp-box{width:100%;} }
+  </style>
 </head>
 <body>
   <div class="game-shell" id="gameShell" hidden>
     <header class="top-hud">
-      <div class="hero-id"><div class="hero-frame"><div class="hero-face"></div></div><div class="hero-name"><b id="hudName">Герой</b><small id="hudClass">Класс не задан</small></div></div>
+      <div class="hero-id"><div class="hero-frame"><canvas class="hero-face" id="heroIcon" width="32" height="28"></canvas></div><div class="hero-name"><b id="hudName">Герой</b><small id="hudClass">Класс не задан</small></div></div>
       <div class="level-box"><div><small>УРОВЕНЬ</small><span id="hudLevel">1</span></div></div>
-      <div class="hp-box"><i></i><span id="hudHp">100 / 100</span></div>
+      <div class="hp-box"><i id="hudHpBar"></i><span id="hudHp">100 / 100</span></div>
+      <div class="gold-box"><span>◆</span><b id="hudGold">0</b></div>
     </header>
     <main class="world">
       <canvas id="canvas"></canvas>
+      <div class="world-status" id="worldStatus" aria-live="polite"></div>
       <div class="joystick" id="joystick"><i id="stick"></i></div>
       <div class="action-pad"><button id="attackButton">АТАКА</button><button id="abilityButton">НАВЫК</button></div>
       <section class="panel" id="heroPanel" data-panel="hero">
@@ -121,7 +163,7 @@
   <div id="link">
     <div class="card">
       <h1>Подключить персонажа</h1>
-      <p>Откройте этот QR в Telegram Mini App NEMESIS.</p>
+      <p>Откройте MMORPG из Mini App NEMESIS — персонаж подключится автоматически. QR оставлен как запасной вход по прямой ссылке.</p>
       <img id="qr" alt="QR-код привязки">
       <p id="status">Создаём QR-сессию…</p>
     </div>

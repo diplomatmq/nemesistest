@@ -8806,7 +8806,7 @@ function renderPath(){
   `+`
   <h2>Браузерная MMORPG</h2>
   <div class="panel px"><p class="note" style="text-align:left;margin:0 0 8px">Открой тот же персонаж в большом двумерном мире: один Telegram-аккаунт, один прогресс.</p>
-    <div class="row2"><button class="btn ember" type="button" data-act="mmo-open">Открыть сайт</button><button class="btn" type="button" data-act="mmo-scan">Сканировать QR</button></div>
+    <div class="row2"><button class="btn ember" type="button" data-act="mmo-open">Играть на сайте</button></div>
   </div>
   `+friendsSection();
 }
@@ -9433,12 +9433,7 @@ document.addEventListener('click',ev=>{
   if(BAG_ACTS.has(a)&&towerLocked(a)){if((a==='sell'||a==='dismantle')){const it=S.inv.find(x=>x.uid===uid);if(it&&isEq(it)){toast('Надетую вещь можно продать после боя — сейчас только то, что в сумке',null);return;}}}
   else if((LOCKED_ACTS.has(a)||POWER_ACTS.has(a))&&towerLocked(a)){towerLockMsg();return;}
   switch(a){
-    case'mmo-scan':{mmoScanQr();break;}
-    case'mmo-open':{
-      const url=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');
-      if(!url){toast('Браузерная MMORPG ещё не настроена',null);break;}
-      try{window.open(url,'_blank','noopener');}catch(e){location.href=url;}
-      break;}
+    case'mmo-open':{mmoOpenSite();break;}
     case'close':closeModal();break;
     case'item':{const itx=S.inv.find(x=>x.uid===uid);
       if(bagSel&&tab==='bag'&&el.closest('#v-bag .grid')&&itx){if(isEq(itx)){toast('Надетую вещь сначала сними');break;}
@@ -9623,7 +9618,30 @@ $('btnAuto').addEventListener('click',ev=>{SFX.init();SFX.play('click');if(ev.ta
 $('btnStars').addEventListener('click',()=>{SFX.init();SFX.play('click');starsModal();starsRefresh().then(starsModalSync);});
 $('btnGear').addEventListener('click',()=>{SFX.init();SFX.play('click');gearModal();});
 
-/* ---- браузерная MMORPG: сканирование и подтверждение привязки ---- */
+/* ---- браузерная MMORPG: вход в игру ---- */
+function mmoOpenSite(){
+  const MMO=(window.EMBER_MMORPG_URL||'').replace(/\/$/,'');
+  const W=window.Telegram&&window.Telegram.WebApp;
+  if(!MMO||!W||!W.initData)return toast('Откройте игру из Mini App Telegram',null);
+  const tab=window.open('about:blank','_blank');
+  if(tab)tab.opener=null;
+  toast('Подключаем вашего персонажа…',null);
+  fetch(MMO+'/api/link/launch',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({initData:W.initData}),
+    cache:'no-store'
+  }).then(async response=>{
+    const data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||'login failed');
+    if(tab&&!tab.closed)tab.location.replace(data.url);
+    else if(typeof W.openLink==='function')W.openLink(data.url);
+    else location.href=data.url;
+  }).catch(()=>{
+    if(tab&&!tab.closed)tab.close();
+    toast('Не удалось открыть игру. Попробуйте ещё раз.',null);
+  });
+}
 function mmoExtractCode(text){
   text=String(text||'').trim();
   let code='';

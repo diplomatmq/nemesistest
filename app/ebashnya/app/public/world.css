@@ -1,0 +1,49 @@
+#owDock{display:flex;gap:6px;padding:2px 6px 5px}
+#owDock[hidden],#owDock [hidden],#ow [hidden],#ow[hidden]{display:none!important}
+#owDock button,#ow button,#ow input{font:inherit;font-weight:bold;font-size:13px;color:#ffe8b6;background:#30253c;border:2px solid #735574;border-radius:4px;box-shadow:inset 0 2px #ffffff12,0 2px #120f19;padding:8px;cursor:pointer;line-height:1.25}
+#owDock button{flex:1;padding:5px 1px;font-size:12px}
+#owDock #owPower,#ow #owGauge{color:#82ebca;background:linear-gradient(to right,#164a42 var(--pc),#211b30 var(--pc));border-color:#437665}
+#owDock #owEntry{color:#ffd47d;border-color:#94603b}
+#ow{--t:max(9px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px));--b:max(12px,env(safe-area-inset-bottom));position:fixed;inset:0;z-index:200000;touch-action:none;user-select:none;color:#f8e6ca;font:15px/1.45 system-ui,sans-serif;isolation:isolate}
+#ow *{box-sizing:border-box}
+#ow button:active{transform:translateY(2px)}
+#ow button:disabled{opacity:.55;cursor:default}
+#ow button.hot{background:#713633;border-color:#d08249;color:#ffe8ac}
+#ow img,#ow canvas{image-rendering:pixelated;vertical-align:middle}
+#owScene{position:absolute;width:100%;height:100%;inset:0;touch-action:none}
+#ow .hudline{position:absolute;top:var(--t);left:9px;right:9px;display:flex;align-items:flex-start;gap:6px;pointer-events:none}
+#ow .hudline>*{pointer-events:auto}
+#ow #owHero{display:flex;align-items:center;text-align:left;background:#1a1424ed;padding:3px 6px;min-width:120px}
+#ow #owGauge{padding:7px 5px;font-size:12px}
+#ow #owMenu{margin-left:auto}
+#ow .hudline img{width:36px}
+#ow #owNote{position:absolute;top:calc(var(--t) + 60px);left:50%;transform:translateX(-50%);background:#130f1fe8;padding:6px 12px;color:#ffdb91;text-align:center;max-width:90%;width:max-content;pointer-events:none;z-index:5}
+#ow .pad{position:absolute;bottom:calc(var(--b) + 8px);left:16px;border:2px solid #dec89970;width:106px;height:106px;background:#110d1f6b;border-radius:50%;touch-action:none}
+#ow .pad i{position:absolute;inset:32px;border-radius:50%;background:#dfc698b0;border:2px solid #ffecbb90;pointer-events:none}
+#ow .spells{position:absolute;right:10px;bottom:var(--b);width:158px;height:152px}
+#ow .spells button{position:absolute;border-radius:50%;width:46px;height:46px;padding:1px;touch-action:none;text-align:center;font-size:11px;background:#271c34e8;border-color:#bd9262}
+#ow .spells button:first-child{width:68px;height:68px;left:45px;top:44px;background:#883d30;font-size:14px;color:#fff4cd}
+#ow .spells button:nth-child(2){left:0;top:52px}
+#ow .spells button:nth-child(3){left:56px;top:0}
+#ow .spells button:nth-child(4){right:0;top:52px}
+#ow .spells button:nth-child(5){left:56px;bottom:0}
+#ow #owSwap{position:absolute;left:15px;bottom:calc(var(--b) + 130px);padding:4px}
+#ow #owUse{position:absolute;bottom:calc(var(--b) + 160px);right:12px;max-width:58%}
+#ow #owShade{position:absolute;inset:0;background:#0e0b19bb;display:grid;place-items:center;touch-action:pan-y}
+#ow .paper{position:relative;width:min(94vw,480px);max-height:calc(96dvh - var(--t) - var(--b));background:#221b2e;border:2px solid #ba8953;outline:3px solid #100c17;box-shadow:inset 0 0 0 4px #38293c,0 10px 0 #110d1b99;padding:18px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#ow .paper h2{color:#ffda90;font:bold 20px/1.3 Georgia,serif;text-align:left;margin:0 36px 16px 0;letter-spacing:0;text-transform:none}
+#ow .paper button{margin:3px 2px}
+#ow .paper p,#ow .paper details{margin:8px 0;color:#dac6ab;font-size:14px;overflow-wrap:anywhere}
+#ow .paper strong{color:#ffcf80}
+#ow .paper article{margin:12px 0;padding-top:10px;border-top:1px solid #58415d}
+#ow .paper img{width:42px}
+#ow .paper progress{width:100%;height:10px;accent-color:#67c9a1}
+#ow .paper .grid{display:grid;grid-template-columns:repeat(3,1fr)}
+#ow .paper .grid button{font-size:12px;padding:4px}
+#ow .paper .grid img{display:block;margin:auto}
+#ow .paper .close{position:absolute;right:10px;top:10px;padding:5px 10px}
+#ow .paper .reveal{animation:owRise .65s ease-out;width:100%}
+#ow .paper input{user-select:text;max-width:66%}
+@keyframes owRise{from{transform:translateY(8px);opacity:.2}}
+@media (pointer:fine) and (min-width:750px){#ow .pad{display:none}#ow .spells{opacity:.9}#ow #owSwap{bottom:24px}#ow #owUse{bottom:30px;right:200px}}
+@media(max-height:460px){#ow .spells{transform:scale(.8);transform-origin:bottom right}#ow #owUse{bottom:144px}#ow .pad{transform:scale(.85);transform-origin:bottom left}#ow #owSwap{bottom:120px}}

@@ -33,7 +33,7 @@ export function signSession(payload, secret) {
 }
 
 export function verifySession(token, secret) {
-  if (!token) return null;
+  if (typeof token !== 'string' || token.split('.').length !== 2) return null;
   const [data, signature] = token.split('.');
   if (!data || !signature) return null;
   const expected = crypto.createHmac('sha256', secret).update(data).digest('base64url');
@@ -42,7 +42,7 @@ export function verifySession(token, secret) {
   if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) return null;
   try {
     const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
-    if (!payload || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (!payload?.sid || !Number.isSafeInteger(Number(payload.telegramId)) || !Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
     return payload;
   } catch {
     return null;

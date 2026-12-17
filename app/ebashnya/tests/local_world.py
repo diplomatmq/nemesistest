@@ -1,0 +1,38 @@
+"""Only localhost and disposable SQLite. Never loads bot credentials or starts bot loops."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+os.environ.update(DB_PATH=":memory:", BOT_TOKEN="local-only", OPEN_WORLD="1", ENERGY_PHASE="full",
+                  ENERGY_SALE="1", ENERGY_CONVERT="1", ADMIN_IDS="1")
+import server as s
+
+s.tg = lambda *a, **k: {"ok":False}
+s.ac_enqueue = lambda *a: None
+if "--engine" not in sys.argv:
+    s.NODE = None
+u = dict(id=55555, first_name="Тест")
+s.ensure_player(u)
+sv = dict(v=1, name="Тест", level=12, xp=0, gold=200, room=51, maxCleared=50, inv=[], eq={},
+          st=dict(wins=50, losses=0, kills=100, bosses=1, items=0, legend=0, goldTotal=200),
+          cdEnd=0,cdStart=0,hpAfter=None,shop=None,uid=1,sound=False,skills={},cls="knight",
+          owner=u["id"],boost=0,path=None,stars=0,starsMig=1,tourDone=1,gen=1,savedAt=int(time.time()*1000))
+with s.db_lock:
+    s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(u["id"],json.dumps(sv),50050012,sv["savedAt"]))
+    s.db.execute("UPDATE players SET stars=12,skips=2 WHERE id=?",(u["id"],))
+    s.open_world.backfill(s.db)
+with ThreadingHTTPServer(("127.0.0.1",18763),s.Handler) as http:
+    if "--browser" in sys.argv:
+        import subprocess
+        import threading
+        threading.Thread(target=http.serve_forever,daemon=True).start()
+        try:
+            sys.exit(subprocess.call([os.environ.get("TEST_NODE","node"),str(Path(__file__).with_name("world.cjs"))]))
+        finally:
+            http.shutdown()
+    else:
+        http.serve_forever()

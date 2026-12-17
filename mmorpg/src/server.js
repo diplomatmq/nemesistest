@@ -75,8 +75,19 @@ function parseCookies(header = '') {
 }
 
 function sessionFromRequest(req) {
-  const cookies = parseCookies(req.headers.cookie);
+  let cookies;
+  try { cookies = parseCookies(req.headers.cookie); } catch { return null; }
   return verifySession(cookies[config.session.cookieName], config.session.secret);
+}
+
+function browserSessionCookie(sessionId, telegramId) {
+  const session = signSession({
+    sid: sessionId,
+    telegramId,
+    exp: Math.floor(Date.now() / 1000) + config.session.ttlSec,
+  }, config.session.secret);
+  const secure = config.publicUrl.startsWith('https://') ? '; Secure' : '';
+  return `${config.session.cookieName}=${encodeURIComponent(session)}; HttpOnly${secure}; SameSite=Lax; Path=/; Max-Age=${config.session.ttlSec}`;
 }
 
 async function getCharacter(telegramId) {
@@ -98,11 +109,14 @@ async function runMigrationOnce() {
   await migrate();
   await pool.query(
     `UPDATE mm_link_sessions SET state='expired'
-       WHERE state IN ('pending','confirmed') AND expires_at < NOW()`,
+       WHERE state IN ('pending','confirmed','launch_ready') AND expires_at < NOW()`,
   );
 }
 
 const server = http.createServer(async (req, res) => {
+  if (process.env.OPEN_WORLD === '1' && req.url !== '/health') {
+    return json(req, res, 410, {ok:false, error:'Открытый мир доступен в Mini App'});
+  }
   const rawUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (req.method === 'GET' && rawUrl.pathname === '/mmo') {
     res.writeHead(308, { location: '/mmo/', 'cache-control': 'no-store' });
@@ -114,7 +128,7 @@ const server = http.createServer(async (req, res) => {
       ? rawUrl.pathname.slice(4)
       : rawUrl.pathname;
   const url = new URL(normalizedPath + rawUrl.search, `http://${req.headers.host || 'localhost'}`);
-  if (req.method === 'OPTIONS' && url.pathname === '/api/link/confirm') {
+  if (req.method === 'OPTIONS' && ['/api/link/confirm', '/api/link/launch'].includes(url.pathname)) {
     res.writeHead(204, {
       'access-control-allow-origin': config.corsOrigin || '*',
       'access-control-allow-methods': 'POST, OPTIONS',
@@ -127,6 +141,83 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/health') {
     return json(req, res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/link/launch') {
+    try {
+      const body = await readBody(req);
+      const initData = body.initData || req.headers['x-init-data'];
+      const user = validateTelegramInitData(initData, config.botToken);
+      if (!user) return json(req, res, 401, { ok: false, error: 'Invalid Telegram initData' });
+
+      const secret = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = crypto.createHash('sha256').update(secret).digest('hex');
+      const expires = new Date(Date.now() + 3 * 60 * 1000);
+      await pool.query(
+        `INSERT INTO mm_link_sessions(id, token_hash, telegram_id, state, expires_at)
+         VALUES($1,$2,$3,'launch_ready',$4)`,
+        [crypto.randomBytes(16).toString('base64url'), tokenHash, user.id, expires],
+      );
+      const url = `${config.publicUrl.replace(/\/+$/, '')}/#auth=${secret}`;
+      return json(req, res, 200, { ok: true, url });
+    } catch (error) {
+      console.error('MMORPG direct login launch failed:', error);
+      return json(req, res, 400, { ok: false, error: 'Could not create direct login' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/link/redeem') {
+    let body;
+    try {
+      body = await readBody(req);
+    } catch {
+      return json(req, res, 400, { ok: false, error: 'Invalid request body' });
+    }
+    const secret = String(body.token || '');
+    if (!/^[A-Za-z0-9_-]{40,60}$/.test(secret)) {
+      return json(req, res, 400, { ok: false, error: 'Invalid login token' });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(secret).digest('hex');
+    const client = await pool.connect();
+    let sessionId;
+    let telegramId;
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `UPDATE mm_link_sessions
+           SET state='confirmed', confirmed_at=NOW()
+         WHERE token_hash=$1 AND state='launch_ready' AND expires_at>NOW()
+         RETURNING telegram_id`,
+        [tokenHash],
+      );
+      if (!result.rows[0]) {
+        await client.query('ROLLBACK');
+        return json(req, res, 410, { ok: false, error: 'Login link expired or already used' });
+      }
+      telegramId = result.rows[0].telegram_id;
+      sessionId = crypto.randomBytes(24).toString('base64url');
+      await client.query(
+        `INSERT INTO mm_browser_sessions(id, telegram_id) VALUES($1,$2)`,
+        [sessionId, telegramId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(rollbackError => {
+        console.error('MMORPG direct login rollback failed:', rollbackError);
+      });
+      console.error('MMORPG direct login redemption failed:', error);
+      return json(req, res, 500, { ok: false, error: 'Could not complete direct login' });
+    } finally {
+      client.release();
+    }
+
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'set-cookie': browserSessionCookie(sessionId, telegramId),
+    });
+    return res.end(JSON.stringify({ ok: true }));
   }
 
   if (req.method === 'POST' && url.pathname === '/api/link/start') {
@@ -270,7 +361,11 @@ const server = http.createServer(async (req, res) => {
   fs.createReadStream(filePath).pipe(res);
 });
 
-const wss = new WebSocketServer({ server, path: /^\/(?:mmo\/)?ws$/ });
+const wss = new WebSocketServer({
+  server, maxPayload: 2048,
+  verifyClient: ({origin, req}) => process.env.OPEN_WORLD !== '1' &&
+    origin === new URL(config.publicUrl).origin && /^\/(?:mmo\/)?ws$/.test(req.url.split('?')[0]),
+});
 const players = new Map();
 const obstacles = [
   { id:'house_a', type:'building', x:580, y:330, w:220, h:150, enterable:true },
@@ -292,11 +387,36 @@ const portals = [
   { id:'north', x:1640, y:620, destination:{x:520,y:560}, name:'Начальная деревня' },
 ];
 const mobTemplates = [
-  { name:'Лесной волк', type:'wolf', hp:90, damage:8, speed:70, xp:18, gold:7, color:'#9ba9a8' },
-  { name:'Болотный слизень', type:'slime', hp:120, damage:10, speed:55, xp:24, gold:9, color:'#55a96a' },
-  { name:'Снежный голем', type:'golem', hp:260, damage:18, speed:38, xp:55, gold:24, color:'#a9c6cf' },
-  { name:'Вулканический страж-босс', type:'boss', hp:1200, damage:32, speed:54, xp:320, gold:180, color:'#ad322e' },
-];
+  ['wolf','Лесной волк',90,8,70,18,7],
+  ['rat','Пещерная крыса',55,6,82,12,4],
+  ['slime','Болотный слизень',120,10,55,24,9],
+  ['slimelet','Слизень-малыш',75,7,64,15,5],
+  ['bat','Ночная летучая мышь',80,8,86,17,6],
+  ['goblin','Лесной гоблин',110,11,62,27,11],
+  ['spider','Синяя паучиха',140,12,58,32,12],
+  ['ghost','Призрак руин',125,13,52,36,14],
+  ['archer','Скелет-лучник',160,15,48,42,16],
+  ['mushroom','Красный грибник',180,14,44,45,17],
+  ['cultist','Культист пепла',210,18,42,54,22],
+  ['orc','Орк-воитель',250,20,45,62,25],
+  ['gshaman','Орк-шаман',235,21,40,68,29],
+  ['imp','Огненный бес',190,19,78,66,26],
+  ['golem','Снежный голем',340,24,34,88,36],
+  ['king','Король скелетов',620,30,38,190,85],
+  ['zombie','Болотный зомби',230,18,40,58,22],
+  ['cknight','Рыцарь проклятой башни',320,26,38,96,39],
+  ['sguard','Каменный страж',390,26,30,110,44],
+  ['statue','Ожившая статуя',360,25,32,104,42],
+  ['rogue','Теневой разбойник',250,24,72,92,38],
+  ['shade','Тень бездны',300,28,58,118,48],
+  ['dmage','Тёмный маг',280,29,36,124,52],
+  ['enecro','Зелёный некромант',330,30,34,138,58],
+  ['rgoblin','Рыжий гоблин',155,17,72,49,20],
+  ['prat','Чумная крыса',145,17,76,51,21],
+  ['tslime','Сумеречный слизень',220,22,42,78,32],
+  ['borc','Бронзовый орк',420,34,34,156,66],
+  ['demon','Вулканический демон-босс',1200,42,48,360,190],
+].map(([type,name,hp,damage,speed,xp,gold]) => ({ type,name,hp,damage,speed,xp,gold }));
 const mobs = new Map();
 const loot = new Map();
 function spawnMob(template, x, y) {
@@ -304,13 +424,17 @@ function spawnMob(template, x, y) {
   mobs.set(id, {
     id, name:template.name, type:template.type, x, y, spawnX:x, spawnY:y,
     hp:template.hp, maxHp:template.hp, damage:template.damage, speed:template.speed,
-    xp:template.xp, gold:template.gold, color:template.color,
+    xp:template.xp, gold:template.gold,
     state:'idle', targetId:null, dead:false, respawnAt:0,
   });
 }
 [
-  [0, 760, 700], [1, 1900, 900], [1, 2200, 1200],
-  [2, 2900, 850], [2, 3200, 1100], [3, 3500, 2900],
+  [0,760,700],[1,900,1000],[2,1120,920],[3,1400,1100],[4,1550,900],
+  [5,1700,1300],[6,1850,1600],[7,2020,1150],[8,1850,1900],[9,1350,1400],
+  [10,1580,1800],[11,2100,1300],[12,2300,1400],[13,2450,1200],[14,2650,1200],
+  [15,2000,1950],[16,1750,2100],[17,2200,2000],[18,2450,1900],[19,2620,2100],
+  [20,2800,1100],[21,3000,1450],[22,3200,1800],[23,3350,1950],[24,3500,1000],
+  [25,2700,1850],[26,2850,2100],[27,3150,2200],[28,3750,3100],
 ].forEach(([templateIndex,x,y]) => spawnMob(mobTemplates[templateIndex], x, y));
 
 function canMoveTo(x, y) {
@@ -344,6 +468,10 @@ wss.on('connection', async (socket, req) => {
   }
   let character;
   try {
+    const live = await pool.query(
+      'SELECT 1 FROM mm_browser_sessions WHERE id=$1 AND telegram_id=$2 AND revoked_at IS NULL',
+      [session.sid,session.telegramId]);
+    if (!live.rowCount) return socket.close(1008, 'Session expired');
     character = await getCharacter(session.telegramId);
   } catch (error) {
     socket.close(1011, 'Database unavailable');
@@ -382,6 +510,8 @@ wss.on('connection', async (socket, req) => {
     lastAbility:0,
     sequence: 0,
   };
+  if (socket.readyState !== WebSocket.OPEN) return;
+  if (players.has(player.id)) return socket.close(1008, 'Already online');
   players.set(player.id, player);
   socket.playerId = player.id;
   socket.send(JSON.stringify({
@@ -392,14 +522,20 @@ wss.on('connection', async (socket, req) => {
     character,
   }));
 
+  let lastMove = performance.now(), windowStart = lastMove, received = 0;
   socket.on('message', raw => {
+    const clock = performance.now();
+    if (clock - windowStart >= 1000) { windowStart = clock; received = 0; }
+    if (++received > 90 || Date.now() >= session.exp * 1000) return socket.close(1008, 'Session limit');
     try {
       const message = JSON.parse(raw.toString());
       if (message.type === 'move') {
         if (player.dead) return;
         const dx = Number(message.dx);
         const dy = Number(message.dy);
-        const dt = Math.max(0, Math.min(Number(message.dt) || 0.05, 0.12));
+        if (!Number.isSafeInteger(message.sequence) || message.sequence <= player.sequence) return;
+        const dt = Math.min((clock-lastMove)/1000, 0.12);
+        lastMove = clock;
         if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
         const length = Math.hypot(dx, dy);
         if (!length) return;
@@ -466,10 +602,7 @@ wss.on('connection', async (socket, req) => {
           hit.respawnAt = Date.now() + 15000;
           player.xp += hit.xp;
           player.gold += hit.gold;
-          loot.set(`${hit.id}:${Date.now()}`, {
-            id:`${hit.id}:${Date.now()}`, x:hit.x, y:hit.y,
-            xp:hit.xp, gold:hit.gold, name:`${hit.gold} золота`,
-          });
+          // The kill already credited its full reward. Do not issue it again as ground loot.
           socket.send(JSON.stringify({type:'combat',event:'kill',mobId:hit.id,xp:hit.xp,gold:hit.gold}));
         }
         return;

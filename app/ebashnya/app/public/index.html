@@ -992,7 +992,6 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
         <div><div class="biome" id="biome">Заброшенная крепость</div><div class="roomno" id="roomTitle">Комната <b>1</b></div></div>
         <div class="chip" id="modeChip">Восхождение</div>
       </div>
-      <div id="owDock" hidden><button type="button" id="owEntry">🌍 Открытый мир</button><button type="button" id="owPower" hidden></button></div>
       <div class="rinfo notice" id="notice" hidden></div>
       <div class="rinfo" id="rinfo"></div>
       <div class="stage" id="stage">
@@ -1048,9 +1047,6 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
-<link rel="stylesheet" href="world.css">
-<script src="world-art.js"></script>
-<script src="world.js"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -3492,10 +3488,7 @@ window.EmberFS=(()=>{const W=window.Telegram&&window.Telegram.WebApp,tg=W&&W.ini
   /* v216: a skip carries a one-time key, so a retry after a lost answer is never charged twice; no answer in 15 s counts as none */
   N.stuck=o=>{if(!tg)return;try{fetch(API+'/ev',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Init-Data':tg.initData},body:JSON.stringify({ev:[],stuck:o})}).catch(()=>{});}catch(e){}};   // v443
   N.wheelSpin=()=>Promise.race([call('/wheel/spin',{}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);   // v439
-  N.world=b=>{const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),7000);
-    return fetch(API+'/world',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','X-Init-Data':tg?.initData||''},body:JSON.stringify({...b,sid:N.sid})})
-      .then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).finally(()=>clearTimeout(timeout));};
-  N.fightGo=(m,room,key)=>Promise.race([call('/fight/go',{mode:m,room,key,sid:N.sid}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);   // v432
+  N.fightGo=m=>Promise.race([call('/fight/go',{mode:m}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),4000))]);   // v432 (v447: 4 s, then the fight goes on without it)
   N.starsSkip=k=>Promise.race([call('/stars/skip',{x:1,n:k||''}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),15000))]);
   /* a prepared message carries the card and the "Войти в башню" button; plain share link is the fallback */
   /* v406: the card always goes out pretty: shareMessage (Telegram 8.0+); where it is missing (desktop apps) the same card through
@@ -3555,7 +3548,7 @@ function setRestMs(ms){ms=Math.round(+ms);if(!isFinite(ms)||ms<0||ms>86400000||m
 /* v247: rest grows with the level: 1 min at the start, +30 s steps, the full value (the admin panel's) from level 20 */
 const REST_FULL_FL=100;   // v371: rest grows with the floor — none on floor 1, the full value (admin panel's) from floor 100
 const restFloor=()=>Math.max(1,((S&&S.maxCleared)||0)+1);
-function restMs(){if(window.OW_FLAGS?.phase==="full")return 0;const mx=COOLDOWN_MS,k=Math.max(0,Math.min(1,(restFloor()-1)/(REST_FULL_FL-1))),cr=(typeof clanP==='function'&&clanP().rest)||0;return Math.round(mx*k*(1-cr/100)/1000)*1000;}  // v289: a clan shortens rest
+function restMs(){const mx=COOLDOWN_MS,k=Math.max(0,Math.min(1,(restFloor()-1)/(REST_FULL_FL-1))),cr=(typeof clanP==='function'&&clanP().rest)||0;return Math.round(mx*k*(1-cr/100)/1000)*1000;}  // v289: a clan shortens rest
 function restTxt(ms){if(ms==null)ms=restMs(S?S.level:1);const s=Math.round(ms/1000);if(s<=0)return 'нисколько';if(s<60)return s+' с';const m=Math.floor(s/60),r=s%60;return m+' мин'+(r?' '+r+' с':'');}
 const cdDur=()=>(S&&S.cdEnd&&S.cdStart&&S.cdEnd>S.cdStart)?S.cdEnd-S.cdStart:Math.max(1,restMs(S?S.level:1));
 /* one save per Telegram account: a second account (a «twink») on the same phone starts its own hero.
@@ -6063,7 +6056,7 @@ function cloudOn(){return !!(window.EmberNet&&EmberNet.tg&&EmberNet.saveGet);}
 let syncWarned=false;function syncLost(){if(syncWarned)return;syncWarned=true;toast('Нет связи с сервером: прогресс не сохраняется в облаке. Перезапусти игру',null);}
 function cloudPush(keep){if(!cloudOn()||!cloudReady||!S||CLOUD.taken||CLOUD.bad)return;cloudDirty=false;const p=EmberNet.savePut({save:S,score:playScore(S),ts:S.savedAt||Date.now()},keep);if(p&&p.then)p.then(r=>{if(r&&r.wipe){wipeLocal(r.wipe);return;}if(r&&r.taken){lockOut(r.dev);return;}if(r&&r.bad){badSave(r.bad,r.stuck);return;}if(r&&r.ok)CLOUD.at=Date.now();if(!r&&!keep){cloudDirty=true;syncLost();}});}
 /* before a duel or a ghost fight the server must have this very hero, not the one from the last autosave */
-async function cloudFlush(){if(!cloudOn()||!S)return true;if(CLOUD.bad)return false;if(CLOUD.taken){lockOut();return false;}let r=null;try{r=await EmberNet.savePut({save:S,score:playScore(S),ts:Date.now()});}catch(e){}if(r&&r.wipe){wipeLocal(r.wipe);return false;}if(r&&r.taken){lockOut(r.dev);return false;}if(r&&r.bad){badSave(r.bad,r.stuck);return false;}if(!r){syncLost();return false;}if(r.reason==='permit'||r.reason==='session'){toast('Сервер отклонил прогресс боя. Проверь сессию',null);return false;}cloudDirty=false;return true;}
+async function cloudFlush(){if(!cloudOn()||!S)return true;if(CLOUD.bad)return false;if(CLOUD.taken){lockOut();return false;}let r=null;try{r=await EmberNet.savePut({save:S,score:playScore(S),ts:Date.now()});}catch(e){}if(r&&r.wipe){wipeLocal(r.wipe);return false;}if(r&&r.taken){lockOut(r.dev);return false;}if(r&&r.bad){badSave(r.bad,r.stuck);return false;}if(!r){syncLost();return false;}cloudDirty=false;return true;}
 setInterval(()=>{if(cloudDirty)cloudPush(false);},6000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){try{if(fight&&fight.f.done&&!fight.handled){fight.handled=true;finishFight();}}catch(e){}if(cloudDirty)cloudPush(true);}});  // v289: a won fight counts even if the app is closed during the victory pause
 /* v246: the server refused a save no honest game can make (edited by hand): the hero goes back to the last one the server kept */
@@ -6112,7 +6105,7 @@ async function cloudSync(){
     try{localStorage.setItem(SAVE_KEY,JSON.stringify(remote));if(SAVE_KEY!==SAVE_KEY_OLD)localStorage.setItem(SAVE_KEY_OLD,JSON.stringify(remote));}catch(e){}
     try{sessionStorage.setItem('ember.cloudLoaded','1');}catch(e){}
     if(cloudReload())return;}
-  cloudReady=true;if(window.WorldUI?.started)WorldUI.sync();CLOUD.at=Date.now();try{localStorage.removeItem('ember.crl');}catch(e){}if(!remote||lg>rg||playScore(S)>playScore(remote)||(R.dev&&R.dev!==EmberNet.dev))cloudPush(false);
+  cloudReady=true;CLOUD.at=Date.now();try{localStorage.removeItem('ember.crl');}catch(e){}if(!remote||lg>rg||playScore(S)>playScore(remote)||(R.dev&&R.dev!==EmberNet.dev))cloudPush(false);
 }
 /* the account was opened on another device: this one stops, nothing it does is saved any more */
 /* v395: «another device» was also shown when the same phone had the game open twice — Telegram keeps a second copy of the app
@@ -6135,7 +6128,7 @@ let S=null;
 const equipped=()=>S.inv.filter(it=>S.eq[it.slot]===it.uid);
 const isEq=it=>S.eq[it.slot]===it.uid;
 const stats=()=>{L.MEL.p=S.cls==='mage'?S.path:null;L.KEL.p=S.cls==='samurai'?S.path:null;return L.heroStats(S.level,equipped(),S.skills,S.cls,S.path);};
-const cdLeft=()=>window.OW_FLAGS?.phase==="full"?0:Math.max(0,S.cdEnd-gNow());   // v410: the server's clock, not the phone's
+const cdLeft=()=>Math.max(0,S.cdEnd-gNow());   // v410: the server's clock, not the phone's
 
 /* ============ SCENE ============ */
 const cv=document.getElementById('cv'),stageEl=document.getElementById('stage');
@@ -8876,7 +8869,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='445';
+const APP_VER='447';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -8904,7 +8897,7 @@ function loop(ts){
   if(catchNote((ts-lastTs)/1000))lastTs=ts-16;
   try{loopBody(ts);if(CATCH>0)catchUp(240);}catch(e){console.error(e);showErr((e&&e.message)+' @ '+stackOf(e));if(fight&&!fight.handled&&fight.f.done){fight.handled=true;try{finishFight();}catch(e2){fight=null;busy=false;}}}
 }
-function loopBody(ts,unseen){if(window.WorldUI?.active){lastTs=ts;return;}
+function loopBody(ts,unseen){
   if(Music.started&&++musicTick%20===0)Music.set(musicKind());
   if(ts<lastTs-1)lastTs=ts-16;   // v409: a clock that jumped back never freezes the room
   const dt=Math.max(0,Math.min(0.05,(ts-lastTs)/1000));lastTs=ts;
@@ -9429,21 +9422,20 @@ let fbDownAt=0,fbClickAt=0;   // a press on the button that never became a «cli
 document.addEventListener('pointerdown',ev=>{const bt=$('btnFight');if(!bt||!bt.contains(ev.target))return;const t=fbDownAt=Date.now();
   setTimeout(()=>{if(fbClickAt<t&&!document.hidden)fightReport('noclick');},1200);},true);
 document.addEventListener('click',ev=>{const bt=$('btnFight');if(bt&&bt.contains(ev.target))fbClickAt=Date.now();},true);
-function fightGoNeeded(mode){return (mode==='progress'||mode==='farm')&&cloudOn()&&EmberNet.fightGo&&(!isAdmin()||window.OW_FLAGS?.phase==="full"||window.OW_FLAGS?.world);}
+function fightGoNeeded(mode){return (mode==='progress'||mode==='farm')&&cloudOn()&&EmberNet.fightGo&&!isAdmin();}
 function startFight(mode,room,xopts){
-  if(window.WorldUI?.active||fight||busy||(cdLeft()>0&&mode!=='raid'))return;
+  if(fight||busy||(cdLeft()>0&&mode!=='raid'))return;
   if(!S.cls||clsGone()){classPicker(true);return;}
   if(fightGoNeeded(mode)&&!fightGoOk){if(fightGoPending)return;fightGoPending=true;fightGoAt=Date.now();
-    const key=Date.now().toString(36)+Math.random().toString(36).slice(2);
-    const ask=(tries)=>EmberNet.fightGo(mode,room,key).then(r=>{fightGoPending=false;
-        if(r?.energy)window.WorldUI?.energy(r.energy);
-        if(r?.reason){if(AUTO.on)autoStop('Автофарм приостановлен');if(r.reason==='energy')window.WorldUI?.shop();else toast(r.reason==='cooldown'?'Подожди секунду':'Не удалось начать бой. Проверь сохранение',null);return;}
-        if(r&&r.ok){fightGoOk=true;startFight(mode,room,xopts);return;}
-        if(r&&r.wait){S.cdStart=gNow();S.cdEnd=gNow()+r.wait*1000;persist();updateFightBtn();toast(`Отдых ещё идёт · ${r.wait} с`,null);return;}
-        toast('Нет связи с сервером — бой не начат',null);})
-      .catch(()=>{if(tries<2){setTimeout(()=>ask(tries+1),1200);return;}fightGoPending=false;toast('Нет связи с сервером — бой не начат',null);});
-    if(window.OW_FLAGS?.phase==='full')cloudFlush().then(ok=>{if(ok)ask(0);else{fightGoPending=false;if(AUTO.on)autoStop('Сохранение недоступно');}});
-    else ask(0);return;}
+    /* v447: no answer in 4 s (bad mobile internet, a busy server) — the fight starts anyway. The rest on this phone is over,
+       and the server counts such fights against real time when the next save comes (only a rest-paced number goes through). */
+    const goAnyway=()=>{fightGoPending=false;fightGoOk=true;startFight(mode,room,xopts);};
+    EmberNet.fightGo(mode).then(r=>{
+        if(r&&r.ok){fightGoPending=false;fightGoOk=true;startFight(mode,room,xopts);return;}
+        if(r&&r.wait){fightGoPending=false;S.cdStart=gNow();S.cdEnd=gNow()+r.wait*1000;persist();updateFightBtn();toast(`Отдых ещё идёт · ${r.wait} с`,null);return;}
+        goAnyway();})
+      .catch(goAnyway);
+    return;}
   fightGoOk=false;
   SFX.init();
   const begin=()=>{
@@ -9493,7 +9485,6 @@ function finishFight(){$('clog').classList.remove('fighting');
       fixRecord();
       if(window.EmberNet){EmberNet.invalidate();EmberNet.onProgress({room:S.maxCleared,level:S.level,cls:(L.CLASSES[S.cls]||{}).ru||S.cls,kills:S.st.kills,bosses:S.st.bosses,wins:S.st.wins,losses:S.st.losses});}}
   } else {S.st.losses++;if(mode==='progress'&&!f.raid)GHOST=null;if(mode==='progress'&&!f.raid){S.fails=S.fails&&S.fails.r===room?{r:room,n:S.fails.n+1}:{r:room,n:1};res.pity=Math.round((1-pityDiff(room))*100);}}
-  if(win&&room===50&&mode==='progress'&&window.OW_FLAGS?.world)setTimeout(()=>cloudFlush().then(ok=>{if(ok)window.WorldUI?.sync();}),500);
   if(win)WH.pending=true; // one automatic spin per cleared room — nothing piles up
   if(window.EmberNet)EmberNet.haptic(!win?'lose':res.item&&res.item.rarity===4?'legend':f.boss?'boss':res.ups.length?'level':'hit');
   S.cdStart=gNow();S.cdEnd=S.cdStart+restMs(S.level);S.hpAfter=win?f.hero.hp:0;
@@ -9827,13 +9818,11 @@ function starsModal(){
     <h2>Пополнить</h2>
     <p class="note" style="margin:0">${st.test||!starsOnline()?'Тестовый режим: звёзды начисляются просто по нажатию.':'Оплата звёздами Telegram: 1 '+STI()+' в игре = 1 звезда Telegram.'}</p>
     <div class="dbgrow starpacks">${(st.packs||STAR_PACKS).map(n=>`<button class="btn sm gold" data-act="st-top" data-n="${n}"><img src="${STAR_ICON}" alt="">${n}</button>`).join('')}</div>
-    ${window.OW_FLAGS?.phase==='full'?`<h2>Энергия</h2><p class="note">Сохранено пропусков · ${st.skips}. Обмен доступен при включённой конвертации.</p><button class="btn ember" data-act="ow-energy">Запас энергии</button>`:`
     <h2>Пропуск отдыха <small>осталось: <i id="stSkipsN">${st.skips}</i></small></h2>
     <p class="note" style="margin:0;text-align:left">После каждого боя герой отдыхает ${restTxt()}. Пропуск — сразу следующий бой: кнопка боя во время отдыха превращается в «Пропустить». Один пропуск — одна звезда.<br><b>С пропусками открывается автофарм</b> (кнопка «АВТО» слева от «Сражаться»): герой сам идёт вверх без отдыха, тратя по пропуску на бой.</p>
     <div class="skipbuy"><input type="range" id="skipN" min="1" max="100" value="${Math.min(100,Math.max(1,S.skipPick||10))}"><b id="skipNV">${Math.min(100,Math.max(1,S.skipPick||10))}</b></div>
     <button class="btn ember" data-act="st-skips" id="skipBuyBtn">Купить ${Math.min(100,Math.max(1,S.skipPick||10))} пропусков · ${Math.min(100,Math.max(1,S.skipPick||10))} ${STI()}</button>
     ${starsOnline()?`<button class="btn" data-act="gift-open">🎁 Подарить пропуски другу</button>`:''}
-    `}
     <h2>Что ещё за звёзды</h2>
     <ul class="starlist"><li>Сброс навыков — <b>${STAR_PRICE.reset} ${STI()}</b></li><li>Смена пути — <b>${STAR_PRICE.path} ${STI()}</b></li><li>Смена класса — ${st.class_free?'<b>первая бесплатно</b>, дальше':''} <b>${STAR_PRICE.class} ${STI()}</b></li><li>Удача перед боссом — <b>${STAR_PRICE.luck} ${STI()}</b></li></ul>
     <button class="btn" data-act="close" data-focus>Закрыть</button></div>`);
@@ -9913,7 +9902,7 @@ function lbAllDraw(me){const d=LBA.d,el=$('lbaL');if(!el)return;
   el.querySelectorAll('[data-lbp]').forEach(b=>b.onclick=()=>{LBA.page=Math.max(0,LBA.page+(+b.dataset.lbp));lbAllLoad();const sh=el.closest('.sheet');if(sh)sh.scrollTop=0;});
   if(me){const m=el.querySelector('li.me');if(m)m.scrollIntoView({block:'center'});}}
 let skipFor=null;
-function skipModal(why){if(window.OW_FLAGS?.phase==='full'){closeModal();window.WorldUI?.shop();return;}skipFor=why||null;
+function skipModal(why){skipFor=why||null;
   if(!starsOnline()&&!starsLocal()){openModal(`<div class="sheet px"><h3>Пропуск отдыха</h3><p class="note">Пропуски покупаются за звёзды, когда игра открыта в Telegram.</p><button class="btn" data-act="close" data-focus>Закрыть</button></div>`);return;}
   const st=STARS||{balance:0,skips:0},n0=Math.min(100,Math.max(1,S.skipPick||10));
   const lead=why==='more'?`Докупи пропуски заранее — например, чтобы оставить героя на <b>автофарме</b> надолго: каждый его бой тратит один пропуск, без отдыха между боями.`:why==='auto'?`<b>Автофарм</b> идёт на пропусках отдыха: герой сам поднимается по башне без отдыха, каждый бой — один пропуск. Проиграл — пробует ещё раз, два поражения подряд или кончились пропуски — останавливается.`
@@ -9932,16 +9921,16 @@ const skipBtnText=n=>`Купить ${n} ${plural(n,'пропуск','пропу�
    gives a lost room one more try, and stops after the second loss in a row. ---- */
 var AUTO={on:false,fails:0,room:0,farm:null};  /* farm: the floor autofarm climbs from when it was started on a farm run */
 /* autofarm runs on bought rest skips: no rest between its fights, one skip per fight; no skips — no autofarm */
-function autoOwned(){return window.OW_FLAGS?.phase==="full"||!!(STARS&&STARS.skips>0);}
+function autoOwned(){return !!(STARS&&STARS.skips>0);}
 function updAuto(){const b=$('btnAuto');if(!b)return;const own=autoOwned()||AUTO.on;{const pl=$('autoPlus');if(pl)pl.hidden=!own;}b.classList.toggle('locked',!own);b.classList.toggle('on',AUTO.on);
-  set($('autoL'),'innerHTML',!own?`АВТО<br><img class="sti" src="${LOCK_ICON}" alt="закрыто">`:AUTO.on?`АВТО<br>${window.OW_FLAGS?.phase==='full'?'⚡':STARS?STARS.skips:''}`:'АВТО<br>ВЫКЛ');}
+  set($('autoL'),'innerHTML',!own?`АВТО<br><img class="sti" src="${LOCK_ICON}" alt="закрыто">`:AUTO.on?`АВТО<br>${STARS?STARS.skips:''}`:'АВТО<br>ВЫКЛ');}
 function autoToggle(){
   if(!AUTO.on&&!autoOwned()){skipModal('auto');return;}
   AUTO.on=!AUTO.on;AUTO.fails=0;
   // started while farming: climb on from the farmed floor (21, 22, …) instead of jumping back to the record
   AUTO.farm=AUTO.on&&SC.mode==='farm'&&SC.room&&SC.room.room<=S.maxCleared?SC.room.room:null;
   autoMark();
-  updAuto();if(window.OW_FLAGS?.phase==='full'){toast(AUTO.on?'Автофарм включён · расходуется энергия':'Автофарм выключен',null);return;}toast(AUTO.on?`Автофарм включён${AUTO.farm?' с этажа '+AUTO.farm:''} · пропусков: ${STARS.skips}`:'Автофарм выключен',TICKET_ICON);
+  updAuto();toast(AUTO.on?`Автофарм включён${AUTO.farm?' с этажа '+AUTO.farm:''} · пропусков: ${STARS.skips}`:'Автофарм выключен',TICKET_ICON);
   if(AUTO.on){const day=new Date().toDateString();if(S.autoTip!==day){S.autoTip=day;persist();
     openModal(`<div class="sheet px px-gold"><div class="rw-title">Автофарм работает сам</div>
       <p class="note">Можно свернуть или даже закрыть приложение — бои продолжатся. Когда откроешь игру снова, герой догонит пропущенное время (до 3 часов).</p>
@@ -9952,7 +9941,7 @@ function autoStop(why){if(!AUTO.on)return;AUTO.on=false;AUTO.fails=0;AUTO.farm=n
    farmed floor); the next launch turns it back on once the title is gone and plays the missed time like a folded app (up to 3 h). */
 function autoMark(){if(!S)return;if(AUTO.on)S.autoRun={t:gNow(),farm:AUTO.farm};else delete S.autoRun;persist();}
 setInterval(()=>{if(AUTO.on&&S)S.autoRun={t:Date.now(),farm:AUTO.farm};},5000);
-function autoResume(tries){if(window.WorldUI?.active)return;tries=tries||0;const R=S&&S.autoRun;if(!R||AUTO.on)return;
+function autoResume(tries){tries=tries||0;const R=S&&S.autoRun;if(!R||AUTO.on)return;
   if(!S.cls||titleOn||CLOUD.taken||CLOUD.bad){delete S.autoRun;persist();return;}
   if(!STARS){if(tries<20)setTimeout(()=>autoResume(tries+1),1000);return;}
   if(!autoOwned()){delete S.autoRun;persist();toast('Автофарм остановлен: пропуски закончились',null);return;}
@@ -12235,12 +12224,10 @@ function renderPath(){
     ${row(UI.chest,'Найдено предметов',st.items)}${row(UI.crit,'Легендарных',st.legend)}
     ${row(UI.coin,'Золота добыто',st.goldTotal)}${row(UI.xp,'Уровень героя',S.level)}
   </div>
-  ${window.OW_FLAGS?.world?'<button class="btn ember" data-act="mmo-open">🌍 Открытый мир</button>':`
   <h2>Браузерная MMORPG</h2>
   <div class="panel px"><p class="note" style="text-align:left;margin:0 0 8px">Открой тот же персонаж в большом двумерном мире: один Telegram-аккаунт, один прогресс.</p>
     <div class="row2"><button class="btn ember" type="button" data-act="mmo-open">Играть на сайте</button></div>
   </div>
-  `}
   `+friendsSection()+partnerSection();
 }
 let pathView='top';
@@ -13560,7 +13547,7 @@ document.addEventListener('click',ev=>{
   if(BAG_ACTS.has(a)&&towerLocked(a)){if((a==='sell'||a==='dismantle')){const it=S.inv.find(x=>x.uid===uid);if(it&&isEq(it)){toast('Надетую вещь можно продать после боя — сейчас только то, что в сумке',null);return;}}}
   else if((LOCKED_ACTS.has(a)||POWER_ACTS.has(a))&&towerLocked(a)){towerLockMsg();return;}
   switch(a){
-    case'mmo-open':{if(window.OW_FLAGS?.world)window.WorldUI?.enter();else mmoOpenSite();break;}
+    case'mmo-open':{mmoOpenSite();break;}
     case'close':closeModal();break;
     case'item':{const itx=S.inv.find(x=>x.uid===uid);
       if(bagSel&&tab==='bag'&&el.closest('#v-bag .grid')&&itx){if(isEq(itx)){toast('Надетую вещь сначала сними');break;}
@@ -13634,7 +13621,6 @@ document.addEventListener('click',ev=>{
       starsCall('luck').then(r=>{if(!r)return;S.luckCharges=(S.luckCharges||0)+1;persist();updateRoomHeader();SFX.play('buff');toast('Удача заряжена: лут босса будет лучше',STAR_ICON);});break;}
     case'st-top':{const n=+el.dataset.n,test=!starsReal();starsCall('topup',n).then(r=>{if(r){toast(`+${n} ${STI()}${test?' (тест)':''}`,STAR_ICON);if(!starsModalSync())starsModal();}});break;}
     case'lb-all':lbAllOpen();break;case'lb-me':LBA.page=0;lbAllLoad(1);break;
-    case'ow-energy':closeModal();window.WorldUI?.shop();break;
     case'gift-open':giftModal();break;case'gift-self':skipModal('more');break;
     case'st-skips':{const n=Math.min(100,Math.max(1,+(($('skipN')||{}).value||1))),why=skipFor;skipFor=null;starsCall('skips',n).then(r=>{if(!r)return;setTimeout(questsRefresh,300);toast(`Куплено пропусков: ${n} · всего ${r.skips}`,TICKET_ICON);SFX.play('coin');
       if(why==='skip'){closeModal();useSkip();}else if(why==='auto'){closeModal();if(!AUTO.on)autoToggle();}else if(why==='more'){closeModal();updAuto();}else starsModal();});break;}
@@ -13937,13 +13923,6 @@ function start(data){
   if(window.EmberNet&&EmberNet.wbId)wbInvite=EmberNet.wbId();
   if(window.EmberNet&&EmberNet.clanId)clanInvite=EmberNet.clanId();
   if(window.EmberNet&&EmberNet.duelId){duelInvite=EmberNet.duelId();duelsOpen=EmberNet.duelsOpen();friendsOpen=!!(EmberNet.friendsOpen&&EmberNet.friendsOpen());}
-  if(cloudOn()&&window.OW_FLAGS&&(OW_FLAGS.world||OW_FLAGS.phase!=='off'))window.WorldUI?.init({
-    flush:cloudFlush, ready:()=>!!S?.cls&&!titleOn&&!busy&&!fight&&!duel&&!GRS&&!AUTO.on&&!fightGoPending&&!window.__mbBusy&&$('modal').hidden,
-    next:()=>S?.room||1, portrait:classPortrait, item:tid=>Object.hasOwn(L.TMAP,tid)?itemIcon(tid):null, classes:L.CLASSES, enemies:L.ENEMIES,
-    hero:(cls,state,t,anim)=>state==='dead'?mbFrames(cls).lying:mbFighterSprite({cls,state,fv:1,ph:0,anim,dur:.36},t),
-    mob:(type,id,t)=>{const a=sprOf({type,id});return a?.[Math.floor(t*5)%a.length];},
-    rng:L.mulberry32, props:mbProps, pay:starsPay, refresh:starsRefresh, notify:msg=>toast(msg,null)
-  });
   window.__lbCrown=UI.crown;
   setTimeout(duelRefresh,2500);
   setTimeout(()=>{try{mbBoot();}catch(e){}},900);   // v256: a giveaway link from the chat

@@ -140,6 +140,38 @@ const params=signed(user);
     await page.waitForSelector('#owScene',{state:'visible'});
     if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
       Buffer.from(await page.evaluate(()=>window.preview),'base64'));
+    if(process.env.OW_LOADOUT){
+      const cls=process.env.OW_LOADOUT;
+      const waitForOutfit=async n=>{
+        await page.waitForResponse(async r=>r.url().endsWith('/api/world')&&
+          (await r.json()).party?.heroes[1]?.outfit===n);
+      };
+      await click('#owHero');await action('equip');await waitForOutfit(1);
+      await action('equip');await waitForOutfit(3);
+      await action('paths');
+      await page.locator('.owRoute').last().waitFor();
+      assert.equal(await page.locator('.owTalent').count(),6);
+      await screenshot('ow-branches-'+cls);
+      await click('[data-do=path][data-value="1"]');await action('commitPath');
+      await waitForOutfit(6);
+      await page.waitForSelector('.owRoute.chosen');
+      await action('node');
+      await page.getByText(/свободных очков 7/).waitFor();
+      assert.deepEqual(state.party.heroes[1].nodes,[2,0,0]);
+      await screenshot('ow-upgrade-'+cls);
+      await action('close');await page.waitForTimeout(500);
+      await screenshot('ow-dressed-'+cls);
+      await click('#owHero');await action('paths');
+      await click('[data-do=path][data-value="0"]');await action('commitPath');
+      await waitForOutfit(3);
+      assert.deepEqual(state.party.heroes[1].gear,[4,5]);
+      assert.deepEqual(state.party.heroes[1].nodes,[1,0,0]);
+      await action('close');await page.waitForTimeout(500);
+      await screenshot('ow-set-one-'+cls);
+      assert.deepEqual(errors,[]);
+      console.log('PASS mobile path, equipment and respec',cls);
+      return;
+    }
     if(await page.isVisible('[data-do=select]')){
       await screenshot('ow-heroes');
       const cast=['paladin','vampire','orc','duelist','berserker','ranger','assassin','monk','gunner'];
@@ -160,7 +192,10 @@ const params=signed(user);
       if(process.env.OW_CAST){
         const cls=process.env.OW_CAST;
         assert.ok(cast.includes(cls));
-        await click('[data-do=select][data-value='+cls+']');await action('create');
+        await click('[data-do=select][data-value='+cls+']');
+        await action('previewPaths');
+        assert.equal(await page.locator('.owRoute').count(),2);
+        await action('select');await action('create');
         await page.waitForSelector('#owShade',{state:'hidden'});
         await click('#owSwap');
         await page.waitForSelector('#owSpells [data-skill='+({paladin:'holy_light',vampire:'bat_swarm',orc:'smash',

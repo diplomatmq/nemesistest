@@ -100,6 +100,137 @@ class Integration(unittest.TestCase):
         check.update(user='{"id":999}')
         self.assertIsNone(s.check_init_data(urllib.parse.urlencode(check))[0])
 
+    def test_two_paths_and_sets_per_world_class(self):
+        names=set()
+        self.assertEqual(len(ow.paths.PATHS),9)
+        for cls,routes in ow.paths.PATHS.items():
+            self.assertIn(cls,ow.CLASSES)
+            self.assertEqual(len(routes),2)
+            self.assertNotEqual(routes[0]["id"],routes[1]["id"])
+            p=ow.initial(dict(cls=cls,level=10),100)
+            h=p["heroes"][0]
+            for i,route in enumerate(routes):
+                with self.subTest(cls=cls,path=route["id"]):
+                    names.update(route["items"])
+                    ow.paths.choose(p,h,route["id"],100)
+                    self.assertEqual(ow.paths.points(h),8)
+                    for node in range(3):
+                        while h["nodes"][node]<3:
+                            ow.paths.upgrade(h,node)
+                    self.assertEqual(ow.paths.points(h),0)
+                    self.assertEqual(len(ow.paths.bonuses(h)),3)
+                    for mask in range(4):
+                        h["gear"]=[4 if mask&1 else 0,5 if mask&2 else 0]
+                        self.assertEqual(ow.paths.outfit(h),mask+i*3 if mask else 0)
+                    with self.assertRaises(Denied):
+                        ow.paths.upgrade(h,2)
+        self.assertEqual(len(names),36)
+
+    def test_hero_path_persistence_and_limits(self):
+        c=self.c
+        paths=c.run("enter")["paths"]
+        self.assertEqual([x["id"] for x in paths["paladin"]],["keeper","avenger"])
+        self.assertEqual(c.run("path",key="keeper")["reason"],"path")
+        c.run("create",cls="paladin")
+        c.run("switch")
+        self.assertEqual(c.run("path",key="keeper")["reason"],"level")
+        def recruit(**values):
+            h=ow.new_hero("paladin")
+            h.update(gear=[4,5],hp=43,spec="ward",**values)
+            c.change(heroes=[ow.new_hero("samurai"),h])
+        recruit(level=2)
+        self.assertEqual(c.run("path",key="chief")["reason"],"path")
+        h=c.run("path",key="keeper")["party"]["heroes"][1]
+        self.assertEqual((h["spec"],h["nodes"],h["insight"]),("",[1,0,0],0))
+        self.assertEqual(c.run("node",index=0)["reason"],"points")
+        self.assertEqual(c.run("node",index=1)["reason"],"level")
+        recruit(level=10)
+        c.run("path",key="avenger")
+        self.assertEqual(c.run("train",what="fury")["reason"],"spec")
+        self.assertEqual(c.run("node",index=2)["reason"],"previous")
+        for index in (-1,3,True,"1"):
+            self.assertFalse(c.run("node",index=index)["ok"])
+        h=c.run("node",index=1)["party"]["heroes"][1]
+        self.assertEqual((h["outfit"],h["nodes"],h["insight"]),(6,[1,1,0],7))
+        other=Client(202).run("enter")["others"][0]
+        self.assertEqual(other["outfit"],6)
+        self.assertNotIn("nodes",other)
+        c.change(switch=0)
+        self.assertNotIn("branch",c.run("switch")["party"]["heroes"][0])
+        c.change(switch=0)
+        h=c.run("switch")["party"]["heroes"][1]
+        self.assertEqual(h["nodes"],[1,1,0])
+        c.change(x=800)
+        self.assertEqual(c.run("path",key="keeper")["reason"],"village")
+        c.change(x=480,combat_until=time.time()+8)
+        self.assertEqual(c.run("path",key="keeper")["reason"],"combat")
+        c.change(combat_until=0)
+        h=c.run("path",key="keeper")["party"]["heroes"][1]
+        self.assertEqual((h["hp"],h["gear"],h["outfit"],h["insight"]),(43,[4,5],3,8))
+
+    def test_path_modifies_real_skills(self):
+        for cls,branch,slot,stat in [("paladin","keeper",3,"pct"),("vampire","swarmlord",1,"pow"),
+                                     ("orc","chief",2,"atk"),("gunner","demo",3,"splash"),
+                                     ("ranger","sniper",0,"reach"),("duelist","fencer",3,"dur"),
+                                     ("berserker","butcher",1,"mult"),("assassin","shadow",1,"mult"),
+                                     ("monk","ironfist",2,"mult")]:
+            p=ow.initial(dict(cls=cls,level=10),10)
+            h=p["heroes"][0]
+            before=ow.combat.ability(h,slot)[stat]
+            ow.paths.choose(p,h,branch,10)
+            for i in (1,2):
+                ow.paths.upgrade(h,i)
+            self.assertGreater(ow.combat.ability(h,slot)[stat],before,cls)
+            self.assertEqual(ow.combat.ability(dict(h,branch=""),slot)[stat],before)
+
+    def test_shared_life_drain_cap(self):
+        p=ow.initial(dict(cls="vampire",level=10),100)
+        h=p["heroes"][0]
+        h["hp"]=10
+        s=ow.stats(h)
+        cap=round(ow.combat.DRAIN_CAP*s["maxhp"])
+        def attack(t,ability):
+            m=ow.spawn(0,(490,349,"rat","champion"))
+            battle=ow.combat.Battle(p,h,s,{},t,lambda *args: 999,ow.MAP)
+            battle.deal(m,1,ability)
+        attack(100,ow.combat.ability(h,2))
+        attack(100.1,ow.combat.ability(h,1))
+        ow.combat.clear(p)
+        attack(100.99,ow.combat.ability(h,2))
+        self.assertEqual(h["hp"],10+cap)
+        attack(101,ow.combat.ability(h,1))
+        self.assertEqual(h["hp"],10+cap*2)
+
+    def test_power_never_drops_on_level_or_weapon_upgrade(self):
+        for cls in ow.CLASSES:
+            h=ow.new_hero(cls)
+            for level in range(1,51):
+                h.update(level=level,gear=[0,0])
+                attacks=[]
+                for weapon in range(11):
+                    h["gear"][0]=weapon
+                    attacks.append(ow.stats(h)["atk"])
+                self.assertEqual(attacks,sorted(attacks),cls)
+                if level>1:
+                    self.assertTrue(all(x>=y for x,y in zip(attacks,previous)),cls)
+                previous=attacks
+
+    def test_avenger_reflects_damage_after_mitigation(self):
+        p=ow.initial(dict(cls="paladin",level=50),100)
+        h=p["heroes"][0]
+        h.update(power=100,gear=[10,10])
+        ow.paths.choose(p,h,"avenger",100)
+        ow.paths.upgrade(h,1)
+        p["effects"]=[dict(end=102,shield=20)]
+        m=ow.spawn(0,(490,349,"rat","champion"))
+        damage,reply=ow.combat.defend(p,h,m,100,100)
+        self.assertEqual(damage,80)
+        hits=[]
+        b=ow.combat.Battle(p,h,ow.stats(h),{},100,lambda _,dmg,primary: hits.append(dmg),ow.MAP)
+        with patch.object(ow.combat,"chance",return_value=True):
+            b.counter(m,reply)
+        self.assertEqual(hits,[4])
+
     def test_locked(self):
         for floor in (0,49):
             c=Client(222+floor,floor)
@@ -410,7 +541,7 @@ class Integration(unittest.TestCase):
             r=c.run("move",x=0,y=0)
             self.assertEqual(r["energy"]["value"],59)
             self.assertGreater(r["party"]["heroes"][1]["hp"],50)
-            self.assertEqual(r["mobs"][0]["hp"],52-round(15*.95*1.18))
+            self.assertEqual(r["mobs"][0]["hp"],52-round(r["party"]["heroes"][1]["atk"]*.95*1.18))
             other=watch.run("move",x=0,y=0)["others"][0]
             self.assertEqual(other["cls"],"shaman")
             self.assertEqual({e["tk"] for e in other["effects"]},{"rage","life","thunder"})

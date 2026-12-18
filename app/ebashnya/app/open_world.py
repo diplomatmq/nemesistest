@@ -5,10 +5,11 @@ import secrets
 import time
 import world_regions as regions
 import world_combat as combat
+import world_paths as paths
 from energy import Wallet, check, dump, Denied, operation
 
 CLASSES = list(combat.KITS)
-TANK = "knight paladin orc monk".split()
+TANK = combat.TANK
 BOOK = [
     ["Свиток зодчего", "Башня была маяком. На северном склоне ещё видны гнёзда для зеркал."],
     ["Чертёж ворот", "Ворота соединяли этажи с долиной. В их раму впаяно семь жил."],
@@ -141,7 +142,7 @@ def develop(p, hero, what):
         hero[what] += 1
         hero["points"] -= 1
     elif what in ("ward", "fury"):
-        check(not hero["spec"] and hero["level"] >= 2, "spec")
+        check(hero["cls"] not in paths.PATHS and not hero["spec"] and hero["level"] >= 2, "spec")
         hero["spec"] = what
     elif what in ("weapon", "armor"):
         i = int(what == "armor")
@@ -236,6 +237,7 @@ def patrol(m, origin, now, people, p, hero):
             m.update(last=now,wind=now+1.35)
             damage=MONSTERS[m["kind"]][1]
             damage-=2*(hero["cls"] in TANK)+2*(hero["spec"]=="ward")+hero["gear"][1]//3
+            p["combat_until"]=now+8
             damage, counter=combat.defend(p,hero,m,damage,now)
             if counter:
                 m["_counter"]=counter
@@ -298,7 +300,7 @@ def harm(db, wallet, p, name, slot, m, dmg, primary, now, season):
             return 0
         people[str(uid)] = dict(index=p["active"], name=name, damage=0)
     dmg = min(dmg,m["hp"])
-    people[str(uid)]["damage"] += min(dmg, m["hp"])
+    people[str(uid)]["damage"] += dmg
     m["hp"] = max(0, m["hp"]-dmg)
     health, hit, xp = MONSTERS[kind]
     if not m["hp"]:
@@ -325,6 +327,7 @@ def run(server, user, b, cfg):
     allowed = {"status": [], "shop": [], "refill":["version","key"], "convert":["version","key","quote"],
                "buy":["version","key","pack"], "enter":[], "create":["cls"], "move":["x","y","steps","zone"],
                "hit":["mob","skill","steps"], "equip":["slot"], "switch":[], "train":["what"],
+               "path":["key"], "node":["index"],
                "projects":[], "give":["project"], "use":["place","period","steps"], "leave":[], "say":["text"],
                "atlas":[]}
     check(cmd in allowed and b.keys() <= set(allowed[cmd]+["cmd","sid","token","seq"]))
@@ -347,7 +350,7 @@ def run(server, user, b, cfg):
     if cmd in ("status", "shop", "buy", "refill", "convert"):
         return dict(out, energy=wallet.view(True))
     check(cfg.world and passport, "locked")
-    if cmd in ("enter","hit","give","use","say","create","train"):
+    if cmd in ("enter","hit","give","use","say","create","train","path","node","equip"):
         check(not server.is_flagged(uid), "restricted")
     row = db.execute("SELECT state FROM ow_party WHERE uid=?", (uid,)).fetchone()
     p = json.loads(row[0]) if row else None
@@ -359,6 +362,8 @@ def run(server, user, b, cfg):
         first = p["heroes"][0]
         if first["cls"] != sv["cls"]:
             combat.clear(p)
+            first.pop("branch",None)
+            first.pop("nodes",None)
         first["cls"] = sv["cls"]
         learned=sv.get("skills") if isinstance(sv.get("skills"),dict) else {}
         skills={k["id"]:server.as_int(learned.get(k["id"]),0,5) for k in combat.KITS[first["cls"]]["skills"]}
@@ -371,7 +376,7 @@ def run(server, user, b, cfg):
         if not row:
             first["hp"] = stats(first)["maxhp"]
         p.update(token=secrets.token_urlsafe(20), session=sid, seq=0, tick=now)
-        out.update(plans=PROJECTS, classes=CLASSES)
+        out.update(plans=PROJECTS, classes=CLASSES, paths=paths.PATHS, drainCap=combat.DRAIN_CAP)
         p.update(credit=0,vx=0,vy=0)
         db.execute("UPDATE ow_passport SET introduced=1 WHERE uid=?", (uid,))
     else:
@@ -419,8 +424,8 @@ def run(server, user, b, cfg):
             combat.clear(p)
         else:
             battle.tick()
-            for m,mult in counters:
-                battle.deal(m,mult,{})
+            for m,reply in counters:
+                battle.counter(m,reply)
     if hero["dead"] and cmd not in ("enter","leave","move"):
         # Commit a lethal enemy attack even if it interrupted another action.
         out["interrupted"]=True
@@ -437,6 +442,10 @@ def run(server, user, b, cfg):
     elif cmd=="switch":
         check(len(p["heroes"])==2 and now >= p["switch"], "cooldown")
         p.update(active=1-p["active"], switch=now+1.5)
+    elif cmd=="path":
+        paths.choose(p,hero,b.get("key"),now)
+    elif cmd=="node":
+        paths.upgrade(hero,b.get("index"))
     elif cmd=="train":
         develop(p, hero, b.get("what"))
     elif cmd=="say":
@@ -526,6 +535,8 @@ def run(server, user, b, cfg):
     public=dict(x=p["x"],y=p["y"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
                 bubble=p["bubble"],until=p["until"],dead=hero["dead"],gear=hero["gear"],second=p["active"],
                 vx=p.get("vx",0),vy=p.get("vy",0),face=p.get("face",1),at=now,attack=p.get("attack_at",0))
+    if hero["cls"] in paths.PATHS:
+        public["outfit"]=paths.outfit(hero)
     if p.get("attack_at",0)>now-.6:
         public["cast"]=p.get("cast")
     visible=[{k:v for k,v in e.items() if k in ("id","tk","x","y","end","ally","n","zap","tx","ty","r","type","k")}
@@ -571,7 +582,11 @@ def run(server, user, b, cfg):
                     m.pop(key,None)
         out["mobs"].append(m)
     for h in p["heroes"]:
+        h.pop("drain_left",None)
+        h.pop("drain_end",None)
         h.update(stats(h),**combat.training(h))
+        if h["cls"] in paths.PATHS:
+            h.update(outfit=paths.outfit(h),insight=paths.points(h))
     if cmd in ("enter","use") or rewards:
         out["book"] = [[title, story if p["found"][i] else ""] for i,(title,story) in enumerate(BOOK)]
     return dict(out, party=p, energy=wallet.view())

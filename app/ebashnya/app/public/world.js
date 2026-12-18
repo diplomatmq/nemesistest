@@ -45,12 +45,14 @@
   }
   atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const msg={unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
+  const msg={path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const basics={katana:'Катана',sword:'Меч',rapier:'Укол',bow:'Стрела',gun:'Выстрел',axe:'Топор',hammer:'Молот',
     fists:'Кулак',claws:'Когти',knuckles:'Кулак',daggers:'Клинки',twin:'Клинки',staff:'Магия',scythe:'Тьма'};
   const skillsOf=h=>art.classes[h.cls].skills.map(key=>art.skills[key]);
   function skillsPanel(h){
-    return skillsOf(h).map((s,i)=>{
+    const drain=['vampire','necro','berserker','shaman'].includes(h.cls)?
+      '<p>Лечение от урона за секунду ограничено '+Math.round(game.drainCap*h.maxhp)+' HP. Лимит общий для всех целей и призывов.</p>':'';
+    return drain+skillsOf(h).map((s,i)=>{
       const level=h.levels[i],passive=s.kind==='passive',locked=h.level<s.unlock;
       const desc=s.info(level||1),cd=passive?'Пассивный':s.cd(level||1).toFixed(1)+' с';
       const train=locked?'С ур. '+s.unlock:level===5?'Макс.':btn('train','Улучшить +',i);
@@ -76,7 +78,7 @@
   let art,root,scene,q,letters,shade,paper,land,game,party,power,powerTime=0,stamp=0,seq=0;
   let queue=Promise.resolve(),generation=0,drawId=0,timer=0,noticeTimer,announced=false,entering=false;
   let offline=false,lastSend=0,sending=false,attackBusy=false,hitTime=0;
-  const kit=(h,second)=>!second?'steel':!h.gear[0]?(h.gear[1]?'tunic':'bare'):!h.gear[1]?'blade':
+  const kit=(h,second)=>Number.isInteger(h.outfit)?h.outfit:!second?'steel':!h.gear[0]?(h.gear[1]?'tunic':'bare'):!h.gear[1]?'blade':
     h.gear[1]>=7?'guardian':h.gear[1]>=3?'steel':'leather';
   let stick=null, keys={},dx=0,dy=0,held=false,camX=0,camY=0,zoom=2,actor={},swing=0,hurt=0,flash=0,face=1,aim=null;
   const hero=()=>party.heroes[party.active];
@@ -297,17 +299,74 @@
   function choose(){
     panel('Второй герой',`<p>Второй герой начинает с 1-го уровня без снаряжения. Первое оружие и доспех добудь в бою. Выбор класса постоянный.</p><div class="grid">${game.classes.filter(c=>c!==party.heroes[0].cls).map(c=>btn('select',picture(c,'bare')+label(c),c)).join('')}</div>`);
   }
+  function routeCard(cls,route,i,selectable){
+    const h=hero(),picked=h.cls===cls&&route.id===h.branch;
+    const nodes=route.nodes.map((n,j)=>{
+      const rank=picked?h.nodes[j]:0;
+      const lock=h.level<n.level?'Ур. '+n.level:j&&!h.nodes?.[j-1]?'Сначала предыдущий':'';
+      const tail=!picked?'с ур. '+n.level:rank===3?'Макс.':lock||(!h.insight?'Нет очков':btn('node','+1',j,true));
+      return '<div class="owTalent"><span><strong>'+escape(n.name)+(picked?' · '+rank+'/3':'')+
+        '</strong><br>'+escape(n.text)+'</span><small>'+tail+'</small></div>';
+    }).join('');
+    const action=!selectable?'':h.level<2?'<small>Выбор со 2-го уровня</small>':
+      btn('path',picked?'Сбросить очки':h.branch?'Перейти на этот путь':'Выбрать путь',i,!picked);
+    return '<article class="owRoute'+(picked?' chosen':'')+'"><header>'+picture(cls,3*(i+1))+
+      '<div><strong>'+escape(route.name)+'</strong><br>'+escape(route.outfit)+'<p>'+
+      route.items.map(escape).join(' · ')+'</p></div></header>'+nodes+action+'</article>';
+  }
+  function pathsPanel(cls=hero().cls,selectable=true){
+    const h=hero(),routes=game.paths[cls];
+    const hint=selectable?'Ур. '+h.level+' · свободных очков '+h.insight+' / 9':'Предпросмотр класса';
+    panel('Пути · '+label(cls),'<div class="owInsight">'+hint+'</div>'+
+      '<p>С 2-го по 10-й уровень даётся по очку за уровень. Первый талант изучается при выборе. Бонусы указаны за один ранг и действуют после открытия соответствующего навыка.</p>'+
+      '<p>На портретах полный комплект. Каждую вещь нужно добыть и надеть. Сменить путь и перераспределить очки можно бесплатно в деревне вне боя.</p>'+
+      routes.map((route,i)=>routeCard(cls,route,i,selectable)).join('')+
+      (selectable?btn('bag','К герою'):btn('select','К выбору',cls)));
+  }
+  function confirmPath(i){
+    const h=hero(),route=game.paths[h.cls][i];
+    const reason=h.branch?'Очки пути вернутся. Одно очко сразу пойдёт в первый талант.':
+      h.spec?'Это заменит старую специализацию.':'Первое очко пойдёт в талант «'+escape(route.nodes[0].name)+'».';
+    panel(escape(route.name),routeCard(h.cls,route,i,false)+
+      '<p>'+reason+' Уровень оружия и доспеха сохранится.</p>'+
+      btn('commitPath','Подтвердить',route.id,true)+btn('paths','Назад'));
+  }
+  async function changePath(cmd,data,button){
+    const offset=paper.scrollTop;
+    button.disabled=true;
+    const r=await send(cmd,data);
+    button.disabled=false;
+    if(!r||!paper.contains(button)||!r.party.heroes[r.party.active].branch)return;
+    pathsPanel();
+    if(cmd==='node')paper.scrollTop=offset;
+    else flash=performance.now();
+  }
+  function gearPanel(h){
+    const g=h.gear, routes=game.paths[h.cls],route=routes?.find(p=>p.id===h.branch)||routes?.[0];
+    const names=route?.items||['Оружие','Доспех'];
+    const pieces=g.filter(Boolean).length;
+    const title=route?escape(route.outfit)+' · '+pieces+'/2':'Снаряжение';
+    return '<article class="owEquipment"><strong>'+title+'</strong>'+
+      (route?'<p>Комплект меняется вместе с путём. Усиление сохраняется.</p>':'')+
+      names.map((name,i)=>{
+        const worn=g[i],next=h.pack?.[i],price=25*(worn+1);
+        const equip=next>worn?btn('equip','Надеть +'+next,i,true):'';
+        const train=worn||!party.active?worn===10?'Макс.':btn('train','Усилить · '+price+' зол.',i?'armor':'weapon'):'';
+        const image=route?picture(h.cls,(route===routes[1]?3:0)+i+1):'';
+        return '<div>'+image+'<span>'+escape(name)+' · '+(worn?'+'+worn:'нет')+'<br>'+equip+train+'</span></div>';
+      }).join('')+(party.active&&!pieces?'<p>Победи этим героем, чтобы добыть первую вещь.</p>':'')+'</article>';
+  }
   function inventory(){
-    const h=hero(),g=h.gear;
+    const h=hero(),routes=game.paths[h.cls],chosen=routes?.find(p=>p.id===h.branch);
     panel('Походный набор',`${picture(h.cls,kit(h,party.active))} <strong>${label(h.cls)} · ур. ${h.level}</strong> · ${party.gold} золота
     <p>Опыт ${h.xp} / ${h.need} · урон ${h.atk} · здоровье ${h.hp} / ${h.maxhp}<br>Победы ${h.kills} · поражения ${h.losses}</p>${bar(h.xp,h.need)}
     ${h.tower?`<article>Башня · ур. ${h.tower.level} · опыт ${h.tower.xp}<br>${h.tower.kit.map(t=>art.item(t)).filter(Boolean).map(url=>'<img alt="" src="'+url+'">').join('')} +${h.tower.edge} урона · +${h.tower.armor} здоровья</article>`:''}
+    ${routes?'<article>'+btn('paths',(chosen?escape(chosen.name):'Два пути героя')+' · '+h.insight+' очк.','',true)+
+      (h.spec?' · '+(h.spec==='ward'?'Оплот':'Ярость'):'')+'</article>':''}
     <article>Очки характеристик · ${h.points}<br>${btn('train','Сила '+h.power+' +','power')}${btn('train','Стойкость '+h.vitality+' +','vitality')}</article>
     <h3>Навыки · очков таланта ${h.talent}</h3>${skillsPanel(h)}
-    <article>Специализация · ${h.spec? h.spec==='ward'?'Оплот':'Ярость':h.level<2?'со 2-го уровня':btn('train','Оплот −2 урона','ward')+btn('train','Ярость +18%','fury')}</article>
-    ${party.active?'<article><strong>Личная добыча</strong><br>'+['Оружие','Доспех'].map((t,i)=>t+' · '+(g[i]?'+'+g[i]:'нет')+
-      (h.pack?.[i]>g[i]?btn('equip','Надеть +'+h.pack[i],i,true):'')+'<br>').join('')+'Сражайся этим героем, чтобы добывать его вещи.</article>':''}
-    <article>Снаряжение · до 10 ступеней<br>${['Оружие','Доспех'].map((t,i)=>party.active&&!g[i]?'':btn('train',t+' '+g[i]+' → '+(g[i]===10?'макс.':25*(g[i]+1)+' зол.'),i?'armor':'weapon')).join('')}</article>
+    ${routes?'':'<article>Специализация · '+(h.spec?h.spec==='ward'?'Оплот':'Ярость':h.level<2?'со 2-го уровня':btn('train','Оплот −2 урона','ward')+btn('train','Ярость +18%','fury'))+'</article>'}
+    ${gearPanel(h)}
     <article>${party.heroes.length===2?btn('swap','Переключиться · '+label(party.heroes[1-party.active].cls),'',true):btn('choose','Выбрать второго героя')}</article>`);
   }
   function archive(){
@@ -455,8 +514,10 @@
       talk:()=>{const [i,n]=v.split('-').map(Number),p=closest();if(p.i===i&&distance(p)<=42)conversation(p,n);},
       confirmUse:()=>{if(+v===closest().i)interact('yes');},period:()=>interact(v),
       say:()=>{send('say',{text:id('owSay').value});close();},
-      select:()=>panel(label(v),picture(v,'bare')+escape(({orc:'Топор, толстая шкура и боевой клич',vampire:'Клинок, рой летучих мышей и жажда крови'})[v]||art.classes[v].role)+'<br>'+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
+      select:()=>panel(label(v),picture(v,'bare')+escape(({orc:'Топор, толстая шкура и боевой клич',vampire:'Клинок, рой летучих мышей и жажда крови'})[v]||art.classes[v].role)+'<br>'+(game.paths[v]?btn('previewPaths','Пути и комплекты',v):'')+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
       create:async()=>{if(await send('create',{cls:v}))close();},
+      paths:()=>pathsPanel(),previewPaths:()=>pathsPanel(v,false),path:()=>confirmPath(+v),
+      commitPath:()=>changePath('path',{key:v},button),node:()=>changePath('node',{index:+v},button),
       equip:async()=>{if(await send('equip',{slot:+v}))inventory();},
       train:async()=>{if(await send('train',{what:/^\d$/.test(v)?+v:v}))inventory();},
       give:async()=>{button.disabled=true;if(await send('give',{project:+v}))projects();else button.disabled=false;},

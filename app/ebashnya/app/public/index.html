@@ -1061,12 +1061,12 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
-<link rel="stylesheet" href="world.css?v=453">
+<link rel="stylesheet" href="world.css?v=454">
 <link rel="preload" href="a/creators.png?v=453" as="image">
 <script src="a/world-art.js"></script>
 <script src="a/world-field.js"></script>
 <script src="a/world-entrance.js?v=453"></script>
-<script src="world.js?v=453"></script>
+<script src="world.js?v=454"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -8958,7 +8958,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='453';
+const APP_VER='454';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -14376,28 +14376,36 @@ const mbAt=n=>/^[A-Za-z0-9_]{3,}$/.test(n)?'@'+n:n;
 
 /* ---------- 4. sprites: every class drawn once with the game's own rig, then reused for hundreds of fighters ---------- */
 const MBF={};const MBFW=64,MBFH=60,MBFX=32,MBFY=54;
-// The nine reserve classes have their own fixed silhouettes. Tower and arena
+// Class armor and weapons are packed in six pairs of rows per hero. Tower and arena
 // class lists, equipment and combat rules are independent of this atlas.
 const worldSheets=new Map();
 const worldCast=['paladin','vampire','orc','duelist','berserker','ranger','assassin','monk','gunner'];
 async function loadWorldCast(){
   await Promise.all(worldCast.map(async cls=>{
     if(worldSheets.has(cls))return;
-    const image=new Image();
-    image.src='a/heroes/'+cls+'.png?v='+APP_VER;
-    await image.decode();
-    if(image.width!==16*MBFW||image.height!==2*MBFH)throw Error('World sheet size: '+cls);
-    worldSheets.set(cls,{image});
+    const [image,gear]=await Promise.all(['','-gear'].map(async suffix=>{
+      const img=new Image();
+      img.src='a/heroes/'+cls+suffix+'.png?v='+APP_VER;
+      await img.decode();
+      if(img.width!==16*MBFW||img.height!==(suffix?12:2)*MBFH)throw Error('World sheet size: '+cls);
+      return img;
+    }));
+    worldSheets.set(cls,{image,gear});
   }));
 }
-function worldFrames(cls){
-  const sheet=worldSheets.get(cls);
-  if(sheet.frames)return sheet.frames;
+const worldFrameCache=new Map();
+function worldSheet(cls,kit){
+  const sheet=worldSheets.get(cls),index=Number.isInteger(kit)&&kit>=1&&kit<=6?kit:0;
+  return {image:index?sheet.gear:sheet.image,offset:index?(index-1)*2*MBFH:0,key:cls+':'+index};
+}
+function worldFrames(cls,kit){
+  const {image,offset,key}=worldSheet(cls,kit);
+  if(worldFrameCache.has(key))return worldFrameCache.get(key);
   const F={idle:{},run:{},atk:{}};
   for(const fv of [1,-1]){
     const cells=Array.from({length:16},(_,i)=>{
       const c=mk(MBFW,MBFH);
-      ctx2(c).drawImage(sheet.image,i*MBFW,fv===1?0:MBFH,MBFW,MBFH,0,0,MBFW,MBFH);
+      ctx2(c).drawImage(image,i*MBFW,offset+(fv===1?0:MBFH),MBFW,MBFH,0,0,MBFW,MBFH);
       const frame=finish(c);
       frame.leftHanded=cls==='paladin'||cls==='berserker';
       return frame;
@@ -14407,11 +14415,23 @@ function worldFrames(cls){
   const fallen=mk(34,30);
   ctx2(fallen).drawImage(F.idle[-1][0].c,16,25,34,30,0,0,34,30);
   F.lying=rotate90(finish(fallen));
-  return sheet.frames=F;
+  if(worldFrameCache.size>=24)worldFrameCache.delete(worldFrameCache.keys().next().value);
+  worldFrameCache.set(key,F);
+  return F;
 }
-function mbFrames(cls,kit,path){if(worldSheets.has(cls))return worldFrames(cls);kit=MB_RENDER_KITS[kit]?kit:'steel';path=path||'';const k=cls+kit+mbArt()+'|'+path;if(MBF[k])return MBF[k];return MBF[k]=mbAs(cls,()=>mbFrames0(cls,kit,path),kit,path);}
+function mbFrames(cls,kit,path){if(worldSheets.has(cls))return worldFrames(cls,kit);kit=MB_RENDER_KITS[kit]?kit:'steel';path=path||'';const k=cls+kit+mbArt()+'|'+path;if(MBF[k])return MBF[k];return MBF[k]=mbAs(cls,()=>mbFrames0(cls,kit,path),kit,path);}
 /* the class card picture: the hero in the steel set, as he will fight */
-const MB_PORT={};function mbPortrait(cls,kit){kit=MB_RENDER_KITS[kit]?kit:'steel';const k=worldSheets.has(cls)?'atlas:'+cls:cls+kit+mbArt();if(MB_PORT[k])return MB_PORT[k];const fr=mbFrames(cls,kit).idle[1][0].c,c=document.createElement('canvas');
+const MB_PORT={};function mbPortrait(cls,kit){
+  if(worldSheets.has(cls)){
+    const {key,image,offset}=worldSheet(cls,kit);
+    if(!MB_PORT[key]){
+      const c=mk(34,34);
+      ctx2(c).drawImage(image,MBFX-17,offset+MBFY-31,34,34,0,0,34,34);
+      MB_PORT[key]=c.toDataURL();
+    }
+    return MB_PORT[key];
+  }
+  kit=MB_RENDER_KITS[kit]?kit:'steel';const k=cls+kit+mbArt();if(MB_PORT[k])return MB_PORT[k];const fr=mbFrames(cls,kit).idle[1][0].c,c=document.createElement('canvas');
   c.width=34;c.height=34;const q=c.getContext('2d');q.imageSmoothingEnabled=false;q.drawImage(fr,Math.round(17-MBFX),Math.round(31-MBFY));return MB_PORT[k]=c.toDataURL();}
 function mbFrames0(cls,kit,path){
   const C=L.CLASSES[cls],kind=C.weapon,style=C.style,rig=mbRig(cls,kit,path),look=mbLook(kit);

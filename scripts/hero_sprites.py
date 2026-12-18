@@ -641,8 +641,11 @@ def grid(rows):
     return rows.strip().split()
 
 
-def sprite(name, back=False, state='idle', frame=0):
+def sprite(name, back=False, state='idle', frame=0, outfit=0):
     h = HEROES[name]
+    if outfit:
+        from hero_gear import dress
+        h=dress(name,h,outfit)
     canvas = [['.']*64 for _ in range(60)]
     direction = -1 if back else 1
     run, attack = state=='run', state=='attack'
@@ -690,7 +693,11 @@ def sprite(name, back=False, state='idle', frame=0):
             cloth()
         else:
             stamp(h['spine'],lean,bounce)
+    if 'front' in h:
+        stamp(h['rear' if back else 'front'],lean,bounce)
     stamp(h['back' if back else 'head'],lean,bounce)
+    if 'crest' in h:
+        stamp(h['crest'],lean,bounce)
     for main in (False,True):
         x,y=h['grip' if main else 'other']
         side=1 if x>0 else -1
@@ -768,6 +775,8 @@ def sprite(name, back=False, state='idle', frame=0):
         fist=[b+b,b+a] if not weight else [b+b+b,b+b+a,a+a+a]
         draw({(x-len(fist[0])//2+u,y-len(fist)//2+v):col
               for v,row in enumerate(fist) for u,col in enumerate(row)},border=main and 'weapon' in h)
+        if main and 'fist' in h:
+            stamp(h['fist'],x,y)
         if not main and 'shield' in h:
             stamp(h['shield'],x,y)
         if not main and 'offhand' in h:
@@ -813,10 +822,27 @@ def build(tool, folder, name):
     print(name,still.getbbox(),len(set(im.tobytes() for im in images)),'unique frames')
 
 
+def build_gear(tool,folder,name):
+    # Two sets with independent weapon, armor and combined states.
+    frames=[sprite(name,back,state,i,outfit)
+            for outfit in range(1,7) for back in (False,True)
+            for state,count in [('idle',4),('run',6),('attack',6)] for i in range(count)]
+    sheet=Image.new('RGBA',(16*64,12*60))
+    for i,im in enumerate(render(tool,folder,name+'_gear',frames)):
+        x,y,r,b=im.getbbox()
+        assert 0<x and r<64 and y>0 and b==55,(name,i,(x,y,r,b))
+        if i%32==0:
+            assert x>=15 and r<=49 and y>=23,(name,i,'portrait cropped')
+        sheet.paste(im,(i%16*64,i//16*60))
+    sheet.save(OUT/(name+'-gear.png'),optimize=True)
+    print(name,len(frames),'equipment frames',flush=True)
+
+
 if __name__=='__main__':
     OUT.mkdir(exist_ok=True)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('forge',type=Path)
+    parser.add_argument('--gear',action='store_true')
     parser.add_argument('classes',nargs='*')
     parser.add_argument('--audit-dir',type=Path,help='Keep PixelSpec files, individual PNGs and Forge QA reports')
     args=parser.parse_args()
@@ -825,4 +851,4 @@ if __name__=='__main__':
         args.audit_dir.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as d:
         for cls in args.classes or HEROES:
-            build(tool,args.audit_dir or Path(d),cls)
+            (build_gear if args.gear else build)(tool,args.audit_dir or Path(d),cls)

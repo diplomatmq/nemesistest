@@ -59,40 +59,48 @@ window.EmberPixels = (() => {
 
 // The same logical pixel and foot anchor as the tower's massacre arena.
 window.worldLand = function(map, art) {
-  const c=document.createElement('canvas'), q=c.getContext('2d'), R=art.rng(1782);
+  const c=document.createElement('canvas'), q=c.getContext('2d'), R=art.rng(map.seed);
+  const biome=map.biome,home=biome===-1;
+  const [shades,tree,glint]=[
+    [['#45302b','#5b3e31','#684735'],['#773a26','#bb6033','#e79443'],'#efb45a'],
+    [['#8499ad','#94adc1','#a2bdcd'],['#294655','#5a8595','#d7ecf2'],'#e6f4fa'],
+    [['#493556','#533e5e','#62496c'],['#432849','#71436e','#c27eb7'],'#ea98bf'],
+    [['#1a353c','#203f40','#244747'],['#163437','#285551','#5da982'],'#80f2c9'],
+    [['#352635','#402b37','#4a3339'],['#362337','#6c3540','#ba4a37'],'#ff7236']
+  ][home?3:biome];
   c.width=map.width;c.height=map.height;q.imageSmoothingEnabled=false;
   const ink='#161622', rock='#67627a', light='#9690a1', gold='#f5c46b', wood='#704334';
   const p=(x,y,w,h,color)=>{q.fillStyle=color;q.fillRect(Math.floor(x),Math.floor(y),w,h);};
   const scatter=(n,w,h,fn)=>{for(let i=0;i<n;i++)fn(Math.floor(R()*w),Math.floor(R()*h));};
   function path(x,y) {
     return Math.abs(y-350-12*Math.sin(x/54))<13 || Math.abs(x-478-10*Math.sin(y/38))<11 ||
-      (x>360&&x<593&&y>278&&y<368);
+      (home&&x>360&&x<593&&y>278&&y<368);
   }
   for(let y=0;y<c.height;y+=4)for(let x=0;x<c.width;x+=4){
     const patch=Math.sin(x/21)+Math.cos(y/20)+Math.cos((x-y)/9)+R();
-    const shades=path(x,y)?['#775847','#805e4a','#87654e']:x>702?['#42324a','#49384d','#503e53']:
+    const colors=path(x,y)?['#775847','#805e4a','#87654e']:!home?shades:x>702?['#42324a','#49384d','#503e53']:
       y>450?['#19363b','#203c40','#244345']:['#234437','#294c3c','#30543e'];
-    p(x,y,4,4,shades[patch<0?0:patch<2?1:2]);
+    p(x,y,4,4,colors[patch<0?0:patch<2?1:2]);
   }
-  scatter(12300,960,720,(x,y)=>{
+  scatter(home?9500:6200,960,720,(x,y)=>{
     if(path(x,y)){p(x,y,3,1,R()<.5?'#674837':'#a97c57');return;}
-    const v=R(),a=x>702?'#875166':v<.5?'#416748':'#3e5e47';
+    const v=R(),a=!home?tree[1]:x>702?'#875166':v<.5?'#416748':'#3e5e47';
     p(x,y,4,1,'#193232');p(x,y-2,1,2,a);p(x+2,y-1,1,1,a);
-    if(v<.09)p(x,y-3,2,1,v<.03?gold:'#d19aa4');
+    if(v<.09)p(x,y-3,2,1,home?v<.03?gold:'#d19aa4':glint);
   });
   const props=art.props();
   function pine(x,y){
     p(x-10,y-2,20,3,'#16272b');p(x-3,y-17,6,16,ink);p(x-1,y-15,2,13,wood);
     for(let i=0;i<3;i++)for(let j=0;j<13;j++){
       const w=Math.min(j+1,12-i*2), yy=y-20-i*8+j;
-      p(x-w,yy,2*w,2,ink);p(x-w+1,yy,2*w-2,1,j<9?'#164138':'#12312f');
-      if(j<9)p(x-w+1,yy,w,1,j<5?'#448159':'#26604a');
-      if(j===8)p(x-w+1,yy,2,2,'#386d4c');
+      p(x-w,yy,2*w,2,ink);p(x-w+1,yy,2*w-2,1,home?(j<9?'#164138':'#12312f'):tree[0]);
+      if(j<9)p(x-w+1,yy,w,1,home?(j<5?'#448159':'#26604a'):(j<5?tree[2]:tree[1]));
+      if(j===8)p(x-w+1,yy,2,2,home?'#386d4c':tree[2]);
     }
   }
-  scatter(650,960,720,(x,y)=>{
-    if(path(x,y)||Math.hypot(x-480,y-346)<150)return;
-    if((Math.sin(x/44)+Math.cos(y/37)>1.1||x<35||y<40||y>690||x>927)&&
+  scatter(home?550:440,960,720,(x,y)=>{
+    if(path(x,y)||(home&&Math.hypot(x-480,y-346)<150)||map.blocks.some(([a,b,w,h])=>x>a-8&&x<a+w+8&&y>b-6&&y<b+h+20))return;
+    if((Math.sin(x/44)+Math.cos(y/37)>.88||x<35||y<40||y>690||x>927)&&
        !map.places.some(([a,b])=>Math.hypot(x-a,y-b)<36))pine(x,y);
     else q.drawImage(R()<.85?props.rock:props.bones,x,y);
   });
@@ -106,11 +114,12 @@ window.worldLand = function(map, art) {
   for(const [x,y,w,h,kind] of map.blocks){
     p(x-3,y+h-4,w+6,7,'#192a29');
     if(kind==='lake'){
+      const water=biome===4?['#ea542e','#942c2c','#ffbc4c']:biome===1?['#c8dce2','#588695','#96bcca']:['#568196','#245266','#42768a'];
       for(let j=0;j<h;j+=2){
         const d=Math.floor(3+Math.sin(j/5)*3);
-        p(x+d,y+j,w-2*d,2,'#568196');p(x+d+2,y+j,w-2*d-4,2,'#245266');
+        p(x+d,y+j,w-2*d,2,water[0]);p(x+d+2,y+j,w-2*d-4,2,water[1]);
       }
-      scatter(80,w-14,h,(i,j)=>p(x+i+5,y+j,4,1,R()<.5?'#42768a':'#2e6174'));
+      scatter(80,w-14,h,(i,j)=>p(x+i+5,y+j,4,1,R()<.5?water[2]:water[1]));
       continue;
     }
     masonry(x,y,w,h);

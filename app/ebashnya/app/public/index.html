@@ -1064,6 +1064,7 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <link rel="stylesheet" href="world.css">
 <link rel="preload" href="a/creators.png" as="image">
 <script src="a/world-art.js"></script>
+<script src="a/world-field.js"></script>
 <script src="a/world-entrance.js"></script>
 <script src="world.js"></script>
 <script id="logic">
@@ -8955,7 +8956,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='451';
+const APP_VER='452';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -14022,7 +14023,7 @@ function start(data){
     current:()=>S.cls, nav:()=>EmberNet.nav({tab,modal:!$('modal').hidden}),
     ready:()=>!!S?.cls&&!titleOn&&!busy&&!fight&&!duel&&!GRS&&!AUTO.on&&!fightGoPending&&!window.__mbBusy&&$('modal').hidden,
     next:()=>S?.room||1, portrait:mbPortrait, item:tid=>Object.hasOwn(L.TMAP,tid)?itemIcon(tid):null, classes:L.CLASSES, enemies:L.ENEMIES,
-    hero:(cls,state,t,anim)=>state==='dead'?mbFrames(cls).lying:mbFighterSprite({cls,state,fv:1,ph:0,anim,dur:.36},t),
+    hero:(cls,state,t,anim,kit)=>state==='dead'?mbFrames(cls,kit).lying:mbFighterSprite({cls,kit,state,fv:1,ph:0,anim,dur:.36},t),
     mob:(type,id,t)=>{const a=sprOf({type,id});return a?.[Math.floor(t*5)%a.length];},
     rng:L.mulberry32, props:mbProps, pay:starsPay, refresh:starsRefresh, notify:msg=>toast(msg,null)
   });
@@ -14371,22 +14372,22 @@ const mbAt=n=>/^[A-Za-z0-9_]{3,}$/.test(n)?'@'+n:n;
 
 /* ---------- 4. sprites: every class drawn once with the game's own rig, then reused for hundreds of fighters ---------- */
 const MBF={};const MBFW=64,MBFH=60,MBFX=32,MBFY=54;
-function mbFrames(cls,kit,path){kit=MB_KIT_DEF[kit]?kit:'steel';path=path||'';const k=cls+kit+mbArt()+'|'+path;if(MBF[k])return MBF[k];return MBF[k]=mbAs(cls,()=>mbFrames0(cls,kit,path),kit,path);}
+function mbFrames(cls,kit,path){kit=MB_RENDER_KITS[kit]?kit:'steel';path=path||'';const k=cls+kit+mbArt()+'|'+path;if(MBF[k])return MBF[k];return MBF[k]=mbAs(cls,()=>mbFrames0(cls,kit,path),kit,path);}
 /* the class card picture: the hero in the steel set, as he will fight */
-const MB_PORT={};function mbPortrait(cls,kit){kit=MB_KIT_DEF[kit]?kit:'steel';const k=cls+kit+mbArt();if(MB_PORT[k])return MB_PORT[k];const fr=mbFrames(cls,kit).idle[1][0].c,c=document.createElement('canvas');
+const MB_PORT={};function mbPortrait(cls,kit){kit=MB_RENDER_KITS[kit]?kit:'steel';const k=cls+kit+mbArt();if(MB_PORT[k])return MB_PORT[k];const fr=mbFrames(cls,kit).idle[1][0].c,c=document.createElement('canvas');
   c.width=34;c.height=34;const q=c.getContext('2d');q.imageSmoothingEnabled=false;q.drawImage(fr,Math.round(17-MBFX),Math.round(31-MBFY));return MB_PORT[k]=c.toDataURL();}
 function mbFrames0(cls,kit,path){
   const C=L.CLASSES[cls],kind=C.weapon,style=C.style,rig=mbRig(cls,kit,path),look=mbLook(kit);
   const one=(state,fv,anim,t)=>{const c=mk(MBFW,MBFH),g0=g,lk0=curLook;g=ctx2(c);curLook=look;
     try{const fake={face:1,fv,state,anim,dur:1,style,kind,aim:fv>0?0.55:-0.55,alt:0,hitT:0};const ps=poseFor(fake,t);
-      drawRig(MBFX,MBFY,1,ps,{t,look,front:fv>0,rig,kind,vx:state==='run'?0.8:0,vy:0});}catch(e){}finally{g=g0;curLook=lk0;}return finish(c);};
+      drawRig(MBFX,MBFY,1,ps,{t,look,noWeapon:!MB_RENDER_KITS[kit].w,front:fv>0,rig,kind,vx:state==='run'?0.8:0,vy:0});}catch(e){}finally{g=g0;curLook=lk0;}return finish(c);};
   const F={idle:{},run:{},atk:{}},RUNP=2*Math.PI/13;
   for(const fv of [1,-1]){
     F.idle[fv]=[0,1,2,3].map(i=>one('idle',fv,0,i*0.3));
     F.run[fv]=[0,1,2,3,4,5].map(i=>one('run',fv,0,i/6*RUNP));
     F.atk[fv]=[0,1,2,3,4,5].map(i=>one('attack',fv,(i+0.5)/6,0));}
   {const c=mk(34,30),g0=g,lk0=curLook;g=ctx2(c);curLook=look;try{const ps=poseFor({face:1,fv:-1,state:'idle',hitT:0,kind},0);ps.by=0;
-    drawRig(16,28,1,ps,{t:0,look,front:false,rig,kind});}catch(e){}finally{g=g0;curLook=lk0;}F.lying=rotate90(finish(c));}
+    drawRig(16,28,1,ps,{t:0,look,noWeapon:!MB_RENDER_KITS[kit].w,front:false,rig,kind});}catch(e){}finally{g=g0;curLook=lk0;}F.lying=rotate90(finish(c));}
   return F;
 }
 /* a gold outline around one frame: the player's own fighter keeps it in any crowd */
@@ -14407,7 +14408,10 @@ const mbLateOf=(cls,path)=>Object.keys(L.SKILLS).filter(id=>{const d=L.SKILLS[id
 /* v290: the fighter's kit — leather, steel or infernal: its look, and a small push in the draw (never shown in numbers) */
 const MB_KIT_DEF={leather:{ru:'Кожаный',w:'iron_sword',a:'leather_armor',h:'leather_cap',b:'worn_boots',r:1},steel:{ru:'Стальной',w:'steel_blade',a:'steel_armor',h:'warden_visor',b:'steel_boots',r:1},guardian:{ru:'Хранитель',w:'knight_blade',a:'guardian_plate',h:'ancient_crown',b:'guardian_boots',r:3}};
 let MB_KIT_ON='steel';   // v291: the organizer's kit for this massacre (everyone fights in it)
-const MB_LOOKS={};const mbLook=kit=>{kit=MB_KIT_DEF[kit]?kit:'steel';if(MB_LOOKS[kit])return MB_LOOKS[kit];const K=MB_KIT_DEF[kit];return MB_LOOKS[kit]=Object.assign(weaponLook({tid:K.w,rarity:K.r}),{tid:K.w});};
+// The exploration-only kits do not enter the arena's kit selector.
+const worldKits={bare:{},blade:{w:'iron_sword',r:1},tunic:{a:'leather_armor',r:1}};
+const MB_RENDER_KITS={...MB_KIT_DEF,...worldKits};
+const MB_LOOKS={};const mbLook=kit=>{if(kit==='bare'||kit==='tunic')return FIST_LOOK;kit=MB_RENDER_KITS[kit]?kit:'steel';if(MB_LOOKS[kit])return MB_LOOKS[kit];const K=MB_RENDER_KITS[kit];return MB_LOOKS[kit]=Object.assign(weaponLook({tid:K.w,rarity:K.r}),{tid:K.w});};
 function mbTree(cls){const C=L.CLASSES[cls]||L.CLASSES.knight,P=(L.PATHS&&L.PATHS[cls])||[];
   return {base:C.skills.filter(id=>L.SKILLS[id]&&L.SKILLS[id].unlock<=MB_LV),
     paths:P.map(p=>({id:p.id,ru:p.ru,desc:p.desc||'',color:p.color||'#f4c95d',nodes:Object.keys(p.nodes||{}).filter(id=>L.SKILLS[id]&&(L.SKILLS[id].unlock||99)<=MB_LV)}))};}
@@ -14530,7 +14534,7 @@ const MB_RIG={};
 const MB_LOOK=Object.assign(weaponLook({tid:'steel_blade',rarity:1}),{tid:'steel_blade'});   // everyone in the steel set: steel blade (staff/scythe/katana art of its own class)   // the art packs pick the class's weapon art by the look's tid
 function mbAs(cls,fn,kit,path){const S0=S,l0=curLook,m0=M_PATH;path=path||'';S=S0?Object.assign(Object.create(S0),{cls,path}):{cls,path};curLook=mbLook(kit);M_PATH=path;try{return fn();}finally{S=S0;curLook=l0;M_PATH=m0;}}   // v337: the fighter's path too (the sets of the fairy, pistoleer, chandler, shaman, mage go by it)
 const mbArt=()=>{try{return artAllReady()?'a':'p';}catch(e){return 'p';}};   // the art packs load late: a rig made before them is plain and must not stay cached
-const mbRig=(cls,kit,path)=>{kit=MB_KIT_DEF[kit]?kit:'steel';path=path||'';const K=MB_KIT_DEF[kit],k=cls+kit+mbArt()+'|'+path;return MB_RIG[k]||(MB_RIG[k]=mbAs(cls,()=>heroSprites(gearEq(cls,{tid:K.w,rarity:K.r},{tid:K.a,rarity:K.r},{tid:K.h,rarity:K.r},{tid:K.b,rarity:K.r})),kit,path));};
+const mbRig=(cls,kit,path)=>{kit=MB_RENDER_KITS[kit]?kit:'steel';path=path||'';const K=MB_RENDER_KITS[kit],k=cls+kit+mbArt()+'|'+path;return MB_RIG[k]||(MB_RIG[k]=mbAs(cls,()=>heroSprites(gearEq(cls,...[K.w,K.a,K.h,K.b].map(tid=>tid?{tid,rarity:K.r}:null))),kit,path));};
 /* the knight's and samurai's painted swings are fixed for the tower's camera: seen from the front they cut to the left of the screen, from behind to the right.
    During a swing the view is chosen so the blade goes toward the target. */
 function mbDrawLive(V,f,t){const fv0=f.fv;if(f.state==='attack'&&(f.cls==='knight'||f.cls==='samurai')&&f.style!=='cast')f.fv=Math.cos(f.aim||0)>=0?-1:1;

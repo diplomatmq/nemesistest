@@ -35,7 +35,7 @@ def run(count, steps=20):
         for_lock.wait(timeout=15)
         for n in range(steps):
             start=time.perf_counter()
-            result=post(dict(cmd="move",token=token,seq=n+1,x=1 if i%2 else -1,y=0))
+            result=post(dict(cmd="move",token=token,seq=n+1,steps=[[1 if i%2 else -1,0,.18]],zone=[0,0]))
             assert result["energy"]["value"]==60
             timings.append(time.perf_counter()-start)
             time.sleep(max(0,.18-timings[-1]))

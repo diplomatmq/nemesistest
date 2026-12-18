@@ -17,56 +17,77 @@ function dot(x,y,c){
 function stamp(x,y,rows){
   rows.trim().split(/\s+/).forEach((row,j)=>[...row].forEach((c,i)=>dot(x+i,y+j,c)));
 }
-const cap=[
-  `.......kkk
-   ......kglgk
-   ....kkkevekkk
-   ...kggvvuvvvvk
-   ..kgelgveevuuvk
-   .kvevvgggevvuvuk
-   .kvuvveeevvuvvuk
-   kyabbbylybbbbayk
-   .kkkkyglgykkkkk`,
-  `....kk....kk
-   ...kgrk..krgk
-   ...kerkkkkrek
-   ..kbgbyyyybgbk
-   .ktytbrorrbrtbk
-   kboobkylllykoobk
-   ktbrkkiwwwikkrbk
-   kbyaykjgggjkyayk
-   .kkkbbkkkkbbkkk`,
-  `....kk.....kk
-   ...kyk.....kyk
-   ...kakkqqqkkak
-   ..kbbhqiqqhhbbk
-   .kkphhqqhhphppkk
-   kygapphhppppagyk
-   ktabbbylybbbbatk
-   .kkkkyiwiykkkkk`
+// Small silhouettes match the Tower rigs. Each maker has a distinctive skyline,
+// a material (verdigris, hot iron, amethyst), a moving tool and a blink frame.
+const mantle=[
+  `......kkggkk
+   ....kkgeweeekk
+   ...kggggeveevvk
+   ..kgeevveevvuvvk
+   .kgeevvvyvvuuuvk
+   .kevvukkakkkuuvvk
+   kevvkyyylyyyykvvk
+   kuvkytkwggkbtakuk
+   kuvkkkbgegkbkkkvk
+   kukddkkbbkkdddkuk`,
+  `..kk..........kk
+   .kiik..kkkk..kiik
+   .kmmkkkiiiikkksmk
+   .kskismmimmjsikjk
+   .kkmmijjsjjmimkk
+   .kmmsssjojsjssmk
+   kiiyyytyyytyyyiik
+   kmmtbbkryrkbbtmmk
+   ksjkkdkrrrkdkksjk
+   kjnkddkkkkkddknjk`,
+  `........kkk
+   ....kkkkkyak
+   ...kqqhhhqkk
+   ..kqhppppphqkk
+   .kqhhppppppphqk
+   kqhqhhhyhyhhphhk
+   khhppkywgykpphhk
+   khpkakyggykakphk
+   kpkhdkkbbkkdhkpk
+   kkhhkdkkkkdkhhkk`
 ];
-const clothes=[
-  `..keeeeyyeeeeek
-    .kvevvyllyvvvek
-    kveuvvkyykvvuvvk
-    kvuggvkaakvgguvk
-    kuuvvukyykuvvuuk
-    keuvvvyllyvvvuek
-    .kkvvuuuuuvvkk`,
-  `..krrrooorrrrk
-   .kyyrbbttbbryyk
-   krrcckyyaykcrrrk
-   krbcybttttbycbrk
-   kcbbbykwwkybbbck
-   kdbccbyyyybccbdk
-   .kkccddddddcckk`,
-  `..khqqyaayqqhhk
-   .kqhhpkiikphhhk
-   kqpphahqqhahpphk
-   khppphkwwkhppphk
-   kphpppgyygppphpk
-   kypqphyaayhpqpyk
-   .kkppppppppppkk`
+const robe=[
+ `....kggggeek
+   ..kkyevvevykk
+   .kyatvvvvvtayk
+   kevybkyyykbyvek
+   kevuyklglkyuvek
+   kuvukkygykkuvuk
+   kkvvkdbbbdkvvkk
+   .kvvyaayaatvuk
+   .kuvyveyevytuk
+   kevuyveyevytuvk
+   kyabbttatttbayk
+   .kkkkkkkkkkkkk`,
+ `..kkmmiiimmkk
+   .kmmsjjjjjssmk
+   kiijbybcbbyjmik
+   ksskrbyyybrkssk
+   kjjkrbkakbrkjjk
+   kkdkcbtatbckdkk
+   .krrkdddddkrrk
+   .kbbayyyayabbk
+   .krckbrrrbkcck
+   .kcckbtotbkcck
+   ..kkddbbbddkk
+   ....kkkkkkk`,
+ `....kqqqqhk
+   ..kkahqqqhakkk
+   .kqhakpppkahqhk
+   khpakygwgykaphk
+   khpkhkygykhkphk
+   kppkyhkykhykppk
+   .kphkyyyykhhpk
+   .khpkkpgpkkphk
+   kqphyppepypahqk
+   khppakpgpkapphk
+   kyaaabbabbbaayk
+   .kkkkkkkkkkkkk`
 ];
 function creator(who,f){
   ox=f*32;oy=who*32;
@@ -77,47 +98,61 @@ function creator(who,f){
    kttbbk..kbbttk
    kddcdk..kdccdk
    kkkkkk..kkkkkk`);
-  stamp(6,18+bob,`
-   ....kkkkkkkkkkkk
-   ..kkbbbbbbbbbbbbkk
-   .kbbttttttttttttbbk
-   kbbkkkkkkkkkkkkkkbbk
-   kbdk............kdbk
-   kyyk............kyyk
-   kcck............kcck
-   .kk..............kk`);
-  stamp(8,20+bob,clothes[who]);
-  stamp(5,9+bob,`
-   .....kkkkkkkkkkkk
-   k..kkayyyyyyyyyytkk..k
-   kykyyllyyyyyyyyyyyykyk
-   ktayyyyyyyyyyyyyyyyatk
-   .kbttayyyyyyyyyyaattk
-   ..ktayyyyyyyyyyyyyyk
-   ...kayylyyyayyylytak
-   ...ktoyyaayyyayyyotk
-   ....ktyyybbbkyaayatk
-   .....kattyyyaayyatk
-   ......kkbttaatbbkk
-   ........kkkkkkkk`);
-  if(who===1){
-    stamp(10,13+bob,f===2?'kbbbk..kbbbk .kk......kk.':`
-      kbbbk..kbbbk
-      .kwk....kwk.
-      .kkk....kkk.`);
-    stamp(13,17+bob,'bkkkkb .kxxk. ..bb..');
+  stamp(6,15+bob,`
+    ....kkkkkkkkkkkk
+    .kkksssssssssssskkk
+    kmiimmmmmmmmmmmmmiik
+    kssjsssssssssssjsssk
+    kjjkkkddddddddkkkjjk
+    kddkkddddddddddkkddk
+    kbbkkddddddddddkkbbk
+    kyykkddddddddddkkyyk
+    kbbk............kbbk
+    .kk..............kk`);
+  stamp(9,16+bob,robe[who]);
+  stamp(8,9+bob,`
+   .kkkkkkkkkkkkkk
+   kmmkbdttttdbksmk
+   kjkbyaaaaayybkjk
+   kskatylyylaytkjk
+   ksktaayyyyaatkdk
+   .kdbtytyytytbdk
+   ..kdbbbbbbbbdk
+   ...kmmssssmmk
+   ....kkjjjjkk
+   ......kkkk`);
+  if(who===0){
+    stamp(9,13+bob,`
+      .kmik....kimk
+      kimmmkkkkmmjik
+      kmmiiiddaimmjk
+      .kjmmmiimmmjk
+      ..ksjmmimjsjk
+      ...kjjmimjsk
+      ....kjmmjsk
+      .....kmjsk
+      ......ksk`);
+    stamp(11,10+bob,f===2?'kkk..kkk': 'kkk..kkk kgk..kgk kwk..kwk');
+  }else if(who===1){
+    stamp(9,13+bob,`
+      .krroo..oorrk
+      krrottyyttorrk
+      krottorrrottok
+      kctrrcbbcrrotk
+      .kcrroooorcck
+      ..kcrrorrcck
+      ...kbcrocbk
+      ....kbyyyk
+      .....kkkk`);
+    stamp(11,10+bob,f===2?'kkk...kkk':'kkk...kkk kwk...kwk kkk...kkk');
   }else{
-    stamp(7,12+bob,`
-     .kkkkkk....kkkkkk
-     kbyyyybkkkkbyyyybk
-     kywwiwkbyybkwiwwyk
-     ktiiwwkbbbbkwwiitk
-     .kbbbk......kbbbk
-     ..kkk........kkk`);
-    for(const eye of [10,21])stamp(eye+(f===3?1:0),14+bob,f===2?'.. kk':'wk kk');
-    stamp(14,18+bob,who===0?'tkkk .tt.':'b..b .kk.');
+    stamp(8,11+bob,'kqhk khqk kqhk khpk kqhk khpk kyak .kk');
+    stamp(21,11+bob,'khqk kqhk khqk kphk khqk kphk kyak .kk');
+    stamp(11,10+bob,f===2?'kkk...kkk':'kkk...kkk kwk...kwk khk...khk');
+    stamp(14,14+bob,'bxxb .bb.');
+    stamp(19,5+bob,'...kk ..kigk .kigk kgek kkk');
   }
-  stamp(8,2+bob,cap[who]);
+  stamp(8,1+bob,mantle[who]);
   if(who===0){
     stamp(0,8-tool,`
      ...k

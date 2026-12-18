@@ -245,6 +245,112 @@ class Integration(unittest.TestCase):
         ow.move(p,1,1,101)
         self.assertLessEqual(ow.near(p,330,300),28.801)
 
+    def test_exploration_cross_border_and_restore(self):
+        c=self.c
+        first=c.run("enter")
+        self.assertEqual(len(first["map"]["zones"]),9)
+        self.assertIn(0, first["fog"])
+        c.change(x=957,y=350,tick=time.time()-1)
+        r=c.run("move",steps=[[1,0,.2]],zone=[0,0])
+        self.assertEqual((r["map"]["i"],r["party"]["x"]),(1,975))
+        zone=next(z for z in r["map"]["zones"] if z["i"]==1 and not z["j"])
+        self.assertIn(zone["base"],r["fog"])
+        self.assertTrue(any(m["id"]>=zone["base"] and m["id"]<zone["base"]+16 for m in r["mobs"]))
+        c.change(x=966,y=350,tick=time.time()-1)
+        c.run("move",steps=[[-1,0,.25]],zone=[1,0])
+        self.assertEqual(c.run("enter")["map"]["i"],0)
+        self.assertIn(zone["base"],dict(c.run("atlas")["atlas"]))
+        self.assertNotIn(zone["base"],Client(881).run("enter")["fog"])
+        c.change(x=1,y=350,tick=time.time()-1)
+        west=c.run("move",steps=[[-1,0,.2]],zone=[0,0])
+        self.assertEqual(west["map"]["i"],-1)
+        self.assertLess(west["party"]["x"],0)
+
+    def test_input_budget_and_observer(self):
+        c,b=self.c,Client(802)
+        stamp=time.time()
+        with patch("time.time",return_value=stamp):
+            c.run("enter")
+            b.run("enter")
+            self.assertFalse(c.run("move",steps=[[9,0,.1]])["ok"])
+            self.assertFalse(c.run("move",steps=[[1,0,.4]]*33)["ok"])
+        with patch("time.time",return_value=stamp+.2):
+            moved=c.run("move",steps=[[1,0,.2]],zone=[0,0])["party"]
+            self.assertEqual(moved["x"],498)
+            observed=b.run("move",steps=[],zone=[0,0])["others"][0]
+            self.assertEqual((observed["x"],observed["vx"],observed["face"]),(498,1,1))
+            self.assertEqual(c.run("move",steps=[[1,0,.5]])["party"]["x"],498)
+            seen=b.run("move",x=0,y=0)["others"][0]
+            self.assertEqual((seen["x"],seen["y"]),(498,349))
+            c.run("leave")
+            self.assertFalse(b.run("move",x=0,y=0)["others"])
+
+    def test_nearby_players_selected_before_limit(self):
+        c=self.c
+        c.run("enter")
+        for n in range(110):
+            x=480+(0 if n==109 else 200+n)
+            payload=dict(x=x,y=350,mark=str(n),dead=0,cls="mage")
+            s.db.execute("INSERT INTO ow_presence VALUES (?,?,?,?,?,?,?)",
+                         (7000+n,1 if x>=512 else 0,0,x,350,time.time()+60,json.dumps(payload)))
+        s.db.commit()
+        observed=c.run("move",x=0,y=0)["others"]
+        self.assertEqual(len(observed),96)
+        self.assertEqual(observed[0]["mark"],"109")
+
+    def test_far_encounter_has_unique_slot_and_rewards(self):
+        c=self.c
+        c.run("enter")
+        z,spawns=ow.regions.wild(-409,617)
+        x,y,_,_=spawns[8]
+        c.change(x=x,y=y)
+        r=c.run("enter")
+        self.assertEqual((r["map"]["i"],r["map"]["j"]),(-409,617))
+        target=z["base"]+8
+        self.assertFalse(c.run("hit",mob=0,skill=1)["ok"])
+        self.assertTrue(c.run("hit",mob=target,skill=1)["ok"])
+        self.assertIsNotNone(s.db.execute("SELECT state FROM ow_encounter WHERE slot=?", (str(target),)).fetchone())
+        self.assertTrue(c.run("atlas")["atlas"])
+
+    def test_mob_attacks_without_retaliation(self):
+        c=self.c
+        base=time.time()
+        hp=c.run("enter")["party"]["heroes"][0]["hp"]
+        c.change(x=421,y=410)
+        positions=[]
+        for n in range(12):
+            with patch("time.time",return_value=base+.2*n):
+                r=c.run("move",x=0,y=0)
+                slime=next(m for m in r["mobs"] if m["id"]==0)
+                self.assertTrue(slime["angry"])
+                positions.append(slime["x"])
+        self.assertGreater(max(positions),positions[0])
+        self.assertLess(r["party"]["heroes"][0]["hp"],hp)
+        self.assertEqual(r["energy"]["value"],60)
+        c.change(x=480,y=349)
+        self.assertFalse(c.run("move",x=0,y=0)["mobs"][0]["angry"])
+
+    def test_recruit_loot_and_slot_isolation(self):
+        c=self.c
+        c.run("enter")
+        r=c.run("create",cls="shaman")
+        self.assertEqual(r["party"]["heroes"][1]["gear"],[0,0])
+        c.run("switch")
+        c.change(gold=500)
+        self.assertEqual(c.run("train",what="weapon")["reason"],"unequipped")
+        self.assertFalse(c.run("equip",slot=0)["ok"])
+        c.change(x=380,y=404)
+        base=time.time()
+        for i in range(2):
+            with patch("time.time",return_value=base+i*20):
+                c.run("hit",mob=0,skill=4)
+            with patch("time.time",return_value=base+i*20+1):
+                self.assertEqual(c.run("hit",mob=0,skill=1)["drops"],[[i,1]])
+                self.assertTrue(c.run("equip",slot=i)["ok"])
+                self.assertFalse(c.run("equip",slot=i)["ok"])
+        a,b=c.run("enter")["party"]["heroes"]
+        self.assertEqual((a["gear"],a["kills"],b["gear"],b["kills"]),([1,0],0,[1,1],2))
+
     def test_coop_and_reconnect(self):
         a,b=self.c,Client(202)
         for c in (a,b):

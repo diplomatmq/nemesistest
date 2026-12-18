@@ -49,7 +49,14 @@
 #ow .hudline>*{pointer-events:auto}
 #ow #owHero{display:flex;align-items:center;text-align:left;background:#1a1424ed;padding:3px 6px;min-width:120px}
 #ow #owGauge{padding:7px 5px;font-size:12px}
-#ow #owMenu{margin-left:auto}
+#ow #owMap{margin-left:auto;flex:none;width:40px;height:40px;padding:2px;background:#24192cef}
+#owMap:before{content:"";display:block;width:32px;height:32px;image-rendering:pixelated;background:url(a/creators.png) -128px -192px/256px 224px no-repeat}
+#ow #owChart{display:block;width:100%;margin:12px auto;image-rendering:pixelated;box-shadow:0 0 0 2px #866547}
+#ow .owChoices{display:grid;gap:4px}
+#ow #owSwap span{display:block;color:#ffdc96;font-size:11px}
+#ow #owSwap img{margin:auto}
+#ow #owSwap{max-width:130px}
+@media(max-width:440px){#ow .hudline{flex-wrap:wrap}#ow #owGauge{order:5;flex-basis:100%}#ow #owMap{width:38px;height:38px;padding:1px}}
 #ow .hudline img,#ow #owSwap img{width:calc(34 * var(--unit));max-width:23vw}
 #ow .hudline span{white-space:nowrap}
 #ow #owHero{min-width:0}

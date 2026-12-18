@@ -4,8 +4,12 @@ const crypto=require('node:crypto'), assert=require('node:assert/strict');
 const path=require('node:path'),os=require('node:os');
 const user={id:55555,first_name:'Тест',allows_write_to_pm:true};
 const hmac=(key,data)=>crypto.createHmac('sha256',key).update(data).digest();
-const params=new URLSearchParams({auth_date:Math.floor(Date.now()/1000),user:JSON.stringify(user)});
-params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.join('=')).join('\n')).toString('hex'));
+function signed(who){
+  const params=new URLSearchParams({auth_date:Math.floor(Date.now()/1000),user:JSON.stringify(who)});
+  params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.join('=')).join('\n')).toString('hex'));
+  return String(params);
+}
+const params=signed(user);
 (async()=>{
   const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',headless:true});
   const desktop=!!process.env.OW_DESKTOP;
@@ -27,12 +31,12 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
   const click=selector=>page.locator(selector).first().click();
   const action=k=>click('[data-do="'+k+'"]');
   // Idle polling is slower than walking. Wait for the accepted position before releasing.
-  const walk=async(key,reached)=>{
+  const walk=async(key,reached,timeout=5000)=>{
     if(reached(state.party))return;
     await page.keyboard.down(key);
     try{
       await page.waitForResponse(async r=>r.url().endsWith('/api/world')&&r.ok()&&
-        r.request().postDataJSON().cmd==='move'&&reached((await r.json()).party),{timeout:5000});
+        r.request().postDataJSON().cmd==='move'&&reached((await r.json()).party),{timeout});
     }finally{await page.keyboard.up(key);}
     await page.waitForTimeout(200);
   };
@@ -146,6 +150,49 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     if(desktop){
       assert.equal(await page.isVisible('#owPad'),false);
       assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
+      // Hold the next HTTP response. The camera must already follow input.
+      await page.evaluate(()=>{
+        const q=document.querySelector('#owScene').getContext('2d');
+        const translate=q.translate.bind(q);
+        q.translate=(x,y)=>{window.cameraX=-x;translate(x,y);};
+      });
+      let release,started;
+      const blocked=new Promise(done=>{release=done;});
+      const waiting=new Promise(done=>{started=done;});
+      await page.route('**/api/world',async route=>{
+        started();await blocked;await route.continue();
+      },{times:1});
+      await waiting;
+      const origin=await page.evaluate(()=>window.cameraX);
+      await page.keyboard.down('d');
+      try{
+        await page.waitForFunction(x=>window.cameraX>x+4,origin,{timeout:1500});
+      }finally{await page.keyboard.up('d');release();}
+      await page.waitForTimeout(500);
+      assert.ok(state.party.x>480);
+      await walk('a',p=>p.x<=480);
+      // Independent signed client, separate session, same world.
+      const init=signed({id:55556,first_name:'Попутчик'});
+      let guest,seq=0;
+      const command=async(cmd,params={})=>{
+        const reply=await page.request.post('http://127.0.0.1:18763/api/world',{
+          headers:{'X-Init-Data':init},data:{sid:'playwright_guest',token:guest?.party.token,seq:++seq,cmd,...params}
+        });
+        guest=await reply.json();
+        assert.ok(guest.ok,guest.reason);
+      };
+      await command('enter');
+      assert.equal(guest.others[0].mark,state.party.mark);
+      for(let n=0;n<3;n++){
+        await page.waitForTimeout(210);
+        await command('move',{steps:[[1,0,.2]],zone:[0,0]});
+      }
+      const visitor=guest.party;
+      await page.waitForResponse(async r=>r.url().endsWith('/api/world')&&
+        (await r.json()).others?.some(a=>a.mark===visitor.mark&&a.x===visitor.x&&a.vx===1));
+      await command('say',{text:'Встретимся у арки!'});
+      await page.waitForTimeout(450);await screenshot('ow-online');
+      await command('leave');
       await page.keyboard.press('Escape');await action('controls');
       const bind=a=>click('[data-do=bind][data-value='+a+']');
       const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('ember.ow.keys.v1')));
@@ -176,14 +223,24 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
       return data.filter((v,i)=>i%4===3&&v>0).length>300;
     })),true);
     await screenshot('ow-archive');await action('close');
+    await click('#owMap');await page.locator('#owChart').waitFor();
+    await screenshot('ow-chart');await action('wide');await action('atlas');
+    await page.waitForSelector('[data-do=atlas].hot');await action('close');
     await walk(desktop?'ArrowRight':'d',p=>p.x>=501);
     await page.keyboard.press(desktop?'f':'e');
     await page.getByText('Лира · Летописец',{exact:true}).waitFor();
+    await action('talk');await page.getByText(/Чернила проступают/).waitFor();
+    await screenshot('ow-talk');
     await action('close');
     await walk(desktop?'ArrowLeft':'a',p=>p.x<=483);
     if(desktop){
       await page.keyboard.press('Escape');await action('controls');
       await click('[data-do=preset][data-value=default]');
+      await action('close');
+      await walk('d',p=>p.x>1240,25000);
+      await screenshot('ow-frontier');
+      await click('#owMap');await action('atlas');
+      await page.waitForSelector('[data-do=atlas].hot');await screenshot('ow-route');
       await action('close');
     }
     if(process.env.ENERGY_PHASE==='off'){
@@ -237,9 +294,29 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     const mob=state.mobs.find(m=>m.id===1);
     await grid('#owScene');
     const scale=await page.locator('#owScene').evaluate(el=>Number(el.dataset.pixel));
+    // The local swing must appear before the authoritative damage response.
+    await page.evaluate(()=>{
+      const ctx=document.querySelector('#owScene').getContext('2d');
+      const fill=ctx.fillRect.bind(ctx);
+      ctx.fillRect=(x,y,w,h)=>{
+        if(w===2&&h===2&&ctx.fillStyle==='#ffce73')window.localSwing=true;
+        fill(x,y,w,h);
+      };
+    });
+    let releaseHit;
+    const hold=new Promise(done=>{releaseHit=done;});
+    const delayHit=async route=>{
+      if(route.request().postDataJSON().cmd==='hit')await hold;
+      return route.continue();
+    };
+    await page.route('**/api/world',delayHit);
     await page.mouse.click(576+(mob.x-state.party.x)*scale,360+(mob.y-state.party.y)*scale);
+    try{
+      await page.waitForFunction(()=>window.localSwing,null,{timeout:2000});
+      assert.equal(state.mobs.find(m=>m.id===mob.id).hp,mob.hp);
+    }finally{releaseHit();await page.unroute('**/api/world',delayHit);}
     await page.waitForTimeout(800);
-    assert.ok(state.mobs[1].hp<mob.maximum);
+    assert.ok(state.mobs.find(m=>m.id===mob.id).hp<mob.hp);
     assert.ok(state.energy.value<=before);
     await page.keyboard.press('m');await page.locator('.paper canvas').waitFor();
     await action('close');

@@ -19,6 +19,8 @@ if "--engine" not in sys.argv:
     s.NODE = None
 u = dict(id=55555, first_name="Тест")
 s.ensure_player(u)
+guest=dict(id=55556, first_name="Попутчик")
+s.ensure_player(guest)
 sv = dict(v=1, name="Тест", level=12, xp=0, gold=200, room=51, maxCleared=50, inv=[], eq={},
           st=dict(wins=50, losses=0, kills=100, bosses=1, items=0, legend=0, goldTotal=200),
           cdEnd=0,cdStart=0,hpAfter=None,shop=None,uid=1,sound=False,skills={},cls="knight",
@@ -32,6 +34,8 @@ with s.db_lock:
     score = sv["st"]["wins"]*10**6 + sv["maxCleared"]*1000 + sv["level"]
     s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(u["id"],json.dumps(sv),score,sv["savedAt"]))
     s.db.execute("UPDATE players SET stars=12,skips=2 WHERE id=?",(u["id"],))
+    guest_save=dict(sv,owner=guest["id"],cls="mage",room=53,maxCleared=52,st=dict(sv["st"],wins=52,bosses=1))
+    s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(guest["id"],json.dumps(guest_save),52052012,sv["savedAt"]))
     s.open_world.backfill(s.db)
 with ThreadingHTTPServer(("127.0.0.1",18763),s.Handler) as http:
     if "--browser" in sys.argv:

@@ -8,9 +8,31 @@
     smith:{row:1,name:'Мирон',job:'Мастер горна',line:'Я выковал петли для ворот. Прошло семь веков, а скрипит до сих пор только левая.'},
     scribe:{row:2,name:'Лира',job:'Летописец',line:'Мы строили Башню сверху вниз. Не веришь? На первом чертеже лестница ведёт в облака.'}
   };
-  function creatorCard(key){
+  const tales={
+    elder:[
+      ['Зачем нужен маяк?', 'В тумане путники теряют дорогу. Мы зажигали огонь на каждой сотой лестнице. Теперь с равнины виден только первый.'],
+      ['Где искать реликвии?', 'Пойдёшь от ворот на запад — увидишь пруд. На северном берегу в траве стоит сундук. Береги пальцы, там гоблин.']
+    ],
+    smith:[
+      ['Откуда взять оружие?', 'Начни со слизня на юго-западе. Пусть новичок сам выйдет против него. За первую победу ему достанется оружие, за вторую — доспех.'],
+      ['Как разжечь горн?', 'Под решёткой остыли угли. Помоги клану восстановить горн и принеси два сердца линзы. Я вплавлю их в кромку клинка.']
+    ],
+    scribe:[
+      ['Что за туман на карте?', 'Чернила проступают под ногами. Пройди по дороге, и я нанесу её на карту. Даже если вернёшься в Башню, след останется.'],
+      ['Куда ведёт восточная дорога?', 'За пурпурными камнями лежит Зеркальный зал. Я нашла там своё имя под чертежом, которого ещё не рисовала.']
+    ]
+  };
+  function conversation(place,topic=-1){
+    const c=creators[place.name],lines=tales[place.name];
+    const services={elder:'Восстановить здоровье',smith:'Закалить · 2 сердца линзы',scribe:'Показать находки'};
+    const reply=lines[topic]?.[1]||c.line;
+    panel('Древние создатели',creatorCard(place.name,reply)+
+      '<div class="owChoices">'+lines.map(([ask],i)=>btn('talk',ask,place.i+'-'+i,topic===i)).join('')+
+      btn('confirmUse',services[place.name],place.i,true)+btn('close','До встречи')+'</div>');
+  }
+  function creatorCard(key,line=creators[key].line){
     const c=creators[key];
-    return `<div class="owCreator"><canvas width="32" height="32" data-row="${c.row}" aria-label="${c.name}"></canvas><div><strong>${c.name} · ${c.job}</strong><p>${c.line}</p></div></div>`;
+    return `<div class="owCreator"><canvas width="32" height="32" data-row="${c.row}" aria-label="${c.name}"></canvas><div><strong>${c.name} · ${c.job}</strong><p>${line}</p></div></div>`;
   }
   function paintPanel(){
     if(!atlas.naturalWidth||!paper)return;
@@ -23,20 +45,22 @@
   }
   atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const msg={restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
+  const msg={unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const titles=['Атака','Натиск','Охват','Обет','Гроза'];
   const styles={ward:['Блок','Первый навык блокирует ответный удар.'],spirit:['Душа','Гроза лечит ещё на 10.'],shot:['Залп','Охват сильнее на дистанции свыше 60.'],blade:['Иай','Натиск сильнее против цели с половиной здоровья.']};
   function technique(i){return ({ward:1,spirit:4,shot:2,blade:1})[hero().style]===i?styles[hero().style][0]:titles[i];}
-  let art,root,scene,q,letters,shade,paper,land,game,party,map,power,powerTime=0,stamp=0,seq=0;
+  let art,root,scene,q,letters,shade,paper,land,game,party,power,powerTime=0,stamp=0,seq=0;
   let queue=Promise.resolve(),generation=0,drawId=0,timer=0,noticeTimer,announced=false,entering=false;
-  let offline=false;
+  let offline=false,lastSend=0,sending=false,attackBusy=false,hitTime=0;
+  const kit=(h,second)=>!second?'steel':!h.gear[0]?(h.gear[1]?'tunic':'bare'):!h.gear[1]?'blade':
+    h.gear[1]>=7?'guardian':h.gear[1]>=3?'steel':'leather';
   let stick=null, keys={},dx=0,dy=0,held=false,camX=0,camY=0,zoom=2,actor={},swing=0,hurt=0,flash=0,face=1,aim=null;
   const hero=()=>party.heroes[party.active];
-  const distance=m=>Math.hypot(m.x-party.x,m.y-party.y);
-  const closest=()=>map.places.map(([x,y,name,label],i)=>({x,y,name,label,i})).sort((a,b)=>distance(a)-distance(b))[0];
+  const distance=m=>Math.hypot(m.x-actor.x,m.y-actor.y);
+  const closest=()=>land.places.reduce((a,b)=>distance(a)<distance(b)?a:b);
   const serverNow=()=>game.now+(performance.now()-stamp)/1000;
   const btn=(action,text,arg='',hot=false)=>`<button type="button" class="${hot?'hot':''}" data-do="${action}" data-value="${arg}">${text}</button>`;
-  const picture=cls=>`<img src="${art.portrait(cls)}" alt="">`;
+  const picture=(cls,outfit)=>`<img src="${art.portrait(cls,outfit)}" alt="">`;
   const label=cls=>escape(art.classes[cls].ru);
   const bar=(n,max)=>`<progress value="${n}" max="${max}"></progress>`;
   function note(t) {
@@ -116,37 +140,51 @@
     button.disabled=false;
   }
   function apply(r) {
-    if(r.map){game=r;map=r.map;land=worldLand(map,art);actor={x:r.party.x,y:r.party.y};}
+    if(!land){
+      game={};land=worldField(art,r.party);actor=land.render;
+      swing=hitTime=hurt=flash=0;face=1;aim=null;sending=attackBusy=false;
+    }
+    land.accept(r);
     if(party&&party.active!==r.party.active)flash=performance.now();
     if(party&&hero().hp>r.party.heroes[party.active].hp)hurt=performance.now();
     party=r.party;stamp=performance.now();Object.assign(game,r);ui.energy(r.energy);
     if(r.loot)note(r.loot.map(([n,i])=>'+'+n+' опыта и золота · '+game.book[i][0]).join(' / '));
+    if(r.drops)note('Добыча второго героя · '+r.drops.map(([i,n])=>(i?'доспех':'оружие')+' +'+n).join(', ')+' · Открой «Герои»');
     const h=hero(),other=party.heroes[1-party.active];
-    const head=`${picture(h.cls)}<span>${label(h.cls)} · ${h.level}<br>♥ ${h.hp} / ${h.maxhp}</span>`;
+    const head=`${picture(h.cls,kit(h,party.active))}<span>${label(h.cls)} · ${h.level}<br>♥ ${h.hp} / ${h.maxhp}</span>`;
     if(id('owHero').innerHTML!==head)id('owHero').innerHTML=head;
-    const portrait=other?picture(other.cls):'+ Герой';
+    const portrait=other?picture(other.cls,kit(other,!party.active))+'<span>Сменить · '+other.level+'</span>':'+ Герой';
     if(id('owSwap').innerHTML!==portrait)id('owSwap').innerHTML=portrait;
+  }
+  function updateInteraction(){
     const spot=closest(),use=id('owUse');
     use.hidden=distance(spot)>42;
-    use.textContent=(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
+    if(use.hidden)return;
+    const prompt=(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+(creators[spot.name]?'Поговорить · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
+    if(use.textContent!==prompt)use.textContent=prompt;
   }
   function send(cmd,params={}){
     const tag=generation;
     queue=queue.then(async()=>{
       if(!ui.active||tag!==generation||(offline&&cmd!=="move"))return;
       const body={cmd,...params,token:party.token,seq:++seq};
+      if(cmd==='move'||((cmd==='hit'||cmd==='use')&&land.moving)){
+        body.steps=land.take();
+        if(cmd==='move')body.zone=land.zone;
+      }
       try{
         const r=await EmberNet.world(body);
         if(tag!==generation)return;
         if(!r.ok){
           if(r.reason==='session'||r.reason==='restricted'){leave();art.notify(msg[r.reason]);return;}
+          if(cmd!=='move'&&body.steps)land.restore(body.steps);
           if(r.reason==='energy'){held=false;ui.shop();}
           if(r.reason!=='cooldown'||cmd!=='hit')note(msg[r.reason]||'Действие недоступно');
           return;
         }
         if(offline){offline=false;note('Связь восстановлена');}
-        apply(r);return r;
-      }catch{offline=true;stop();note('Связь прервалась · подключаемся');}
+        apply(r);if(r.interrupted){close();return;}return r;
+      }catch{if(tag!==generation)return;offline=true;stop();note('Связь прервалась · подключаемся');}
     });
     return queue;
   }
@@ -209,30 +247,37 @@
     clearTimeout(timer);cancelAnimationFrame(drawId);close();id('owStage').hidden=true;
     EmberFS.leaveWorld();art.nav();ui.sync();
   }
+  // Render at the display cadence. Network samples are coalesced, never queued in a backlog.
   async function tick(){
+    if(!ui.active||sending)return;
     const tag=generation;
-    if(!document.hidden){
-      const x=dx+(keys.right?1:0)-(keys.left?1:0),y=dy+(keys.down?1:0)-(keys.up?1:0);
-      await send('move',{x:Math.min(1,Math.max(-1,x)),y:Math.min(1,Math.max(-1,y))});
-      if((held||keys.attack)&&ui.active&&shade.hidden)attack(0);
-    }
-    if(ui.active&&tag===generation)timer=setTimeout(tick,offline?1100:dx||dy||Object.keys(keys).length||held?145:420);
+    clearTimeout(timer);
+    sending=true;lastSend=performance.now();
+    if(!document.hidden)await send('move');
+    if(!ui.active||tag!==generation)return;
+    sending=false;
+    const busy=land.moving||dx||dy||Object.keys(keys).length||held;
+    const nearby=game.others.some(a=>a.vx||a.vy)||game.mobs.some(m=>m.angry);
+    const period=offline?1100:busy?145:nearby?175:325;
+    timer=setTimeout(tick,Math.max(8,period-(performance.now()-lastSend)));
   }
 
   function choose(){
-    panel('Кто пойдёт с тобой?',`<p>Второй герой начинает с 1-го уровня. Выбор постоянный.</p><div class="grid">${game.classes.filter(c=>c!==party.heroes[0].cls).map(c=>btn('select',picture(c)+label(c),c)).join('')}</div>`);
+    panel('Кто пойдёт с тобой?',`<p>Второй герой начинает с 1-го уровня без снаряжения. Первое оружие и доспех добудь в бою. Выбор класса постоянный.</p><div class="grid">${game.classes.filter(c=>c!==party.heroes[0].cls).map(c=>btn('select',picture(c,'bare')+label(c),c)).join('')}</div>`);
   }
   function inventory(){
     const h=hero(),g=h.gear;
-    panel('Походный набор',`${picture(h.cls)} <strong>${label(h.cls)} · ур. ${h.level}</strong> · ${party.gold} золота
+    panel('Походный набор',`${picture(h.cls,kit(h,party.active))} <strong>${label(h.cls)} · ур. ${h.level}</strong> · ${party.gold} золота
     <p>Опыт ${h.xp} / ${h.need} · урон ${h.atk} · здоровье ${h.hp} / ${h.maxhp}<br>Победы ${h.kills} · поражения ${h.losses}</p>${bar(h.xp,h.need)}
     ${h.tower?`<article>Башня · ур. ${h.tower.level} · опыт ${h.tower.xp}<br>${h.tower.kit.map(t=>art.item(t)).filter(Boolean).map(url=>'<img alt="" src="'+url+'">').join('')} +${h.tower.edge} урона · +${h.tower.armor} здоровья</article>`:''}
     <article>Очки характеристик · ${h.points}<br>${btn('train','Сила '+h.power+' +','power')}${btn('train','Стойкость '+h.vitality+' +','vitality')}</article>
     <article>Таланты · ${h.talent}<br>${titles.slice(1).map((t,i)=>btn('train',technique(i+1)+' '+h.ranks[i]+'/5 +',i)).join('')}
     <p>Натиск усиливает удар, Охват увеличивает дальность, Обет лечит, Гроза наносит усиленный урон. ${styles[h.style][1]}</p></article>
     <article>Специализация · ${h.spec? h.spec==='ward'?'Оплот':'Ярость':h.level<2?'со 2-го уровня':btn('train','Оплот −2 урона','ward')+btn('train','Ярость +18%','fury')}</article>
-    <article>Снаряжение · до 10 ступеней<br>${['Оружие','Доспех'].map((t,i)=>btn('train',t+' '+g[i]+' → '+(g[i]===10?'макс.':25*(g[i]+1)+' зол.'),i?'armor':'weapon')).join('')}</article>
-    <article>Спутник<br>${party.heroes.length<2?btn('choose','Выбрать героя'):['Следовать','Защищать','Помогать'].map((t,i)=>{const k=['follow','guard','assist'][i];return btn('stance',t,k,k===party.stance);}).join('')}</article>`);
+    ${party.active?'<article><strong>Личная добыча</strong><br>'+['Оружие','Доспех'].map((t,i)=>t+' · '+(g[i]?'+'+g[i]:'нет')+
+      (h.pack?.[i]>g[i]?btn('equip','Надеть +'+h.pack[i],i,true):'')+'<br>').join('')+'Сражайся этим героем, чтобы добывать его вещи.</article>':''}
+    <article>Снаряжение · до 10 ступеней<br>${['Оружие','Доспех'].map((t,i)=>party.active&&!g[i]?'':btn('train',t+' '+g[i]+' → '+(g[i]===10?'макс.':25*(g[i]+1)+' зол.'),i?'armor':'weapon')).join('')}</article>
+    <article>${party.heroes.length===2?btn('swap','Переключиться · '+label(party.heroes[1-party.active].cls),'',true)+'<br>':''}Спутник<br>${party.heroes.length<2?btn('choose','Выбрать героя'):['Следовать','Защищать','Помогать'].map((t,i)=>{const k=['follow','guard','assist'][i];return btn('stance',t,k,k===party.stance);}).join('')}</article>`);
   }
   function archive(){
     panel('Архив Создателей',`Расшифровано · ${party.found.filter(Boolean).length} / ${game.book.length}
@@ -257,7 +302,7 @@
   async function interact(period='today'){
     const place=closest();
     if(distance(place)>42)return note('Подойди к объекту');
-    if(place.name==='smith'&&period!=='yes')return panel('Древние создатели',creatorCard('smith')+'После открытия горна можно закалять оружие. '+btn('confirmUse','Закалить · 2 сердца линзы',place.i));
+    if(creators[place.name]&&period!=='yes')return conversation(place);
     if(place.name==='gate'&&period!=='yes')return panel('Арка семи жил','Карта глубин, золото и опыт. '+btn('confirmUse','Отправиться'+(power?' · ⚡'+power.cost.expedition:''),place.i));
     const r=await send('use',{place:place.i,period});if(!r)return;
     if(r.place==='board')panel('Летопись Башни',Object.entries({today:'Сегодня',three:'3 дня',week:'7 дней',season:'Сезон',all:'Все времена'}).map(([v,t])=>{v=({three:'3',week:'7'})[v]||v;return btn('period',t,v,v===period);}).join('')+
@@ -288,7 +333,7 @@
   const actionFor=code=>actions.find(a=>bindings[a]===code);
   function refreshHints(){
     if(!EmberFS.desktop())return;
-    for(const [idName,action] of [['owHero','bag'],['owMenu','menu'],['owSwap','swap']])
+    for(const [idName,action] of [['owHero','bag'],['owMenu','menu'],['owMap','map'],['owSwap','swap']])
       id(idName).title=names[action]+' · '+keyLabel(bindings[action]);
     id('owSpells').querySelectorAll('button').forEach((el,i)=>{
       const key=keyLabel(bindings[i?'skill'+i:'attack']);
@@ -353,26 +398,31 @@
       '<p>'+info+'</p><input id="owSay" maxlength="60" placeholder="Сказать рядом">'+btn('say','Сказать')+
       '<article>'+btn('exit','Вернуться в Башню','',true)+'</article>');
   }
-  function minimap(){
-    panel('Карта долины','<canvas width="480" height="360" style="width:100%"></canvas><p>Белая точка — ты. Алые — противники. Золотые — места интереса.</p>'+map.places.map(([x,y,,t])=>escape(t)+' · '+x+', '+y).join('<br>'));
-    const c=paper.querySelector('canvas'),unit=EmberPixels.unit();
-    c.width=Math.floor(c.clientWidth/unit);c.height=Math.round(c.width*map.height/map.width);c.style.width=c.width*unit+'px';
-    const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(land,0,0,c.width,c.height);
-    function point(x,y,color){g.fillStyle=color;g.fillRect(Math.floor(x*c.width/map.width)-1,Math.floor(y*c.height/map.height)-1,3,3);}
-    map.places.forEach(([x,y])=>point(x,y,'#ffcc44'));game.mobs.forEach(m=>point(m.x,m.y,'#fa4949'));point(party.x,party.y,'white');
+  function minimap(wide=false,history=null){
+    panel('Карта долины','<strong>'+land.title+'</strong> · '+Math.round(actor.x)+', '+Math.round(actor.y)+
+      '<canvas id="owChart" aria-label="Исследованные земли"></canvas>'+
+      '<p>Белая точка — ты. Голубые — игроки, красные — враги, золотые — места интереса. Туман скрывает неизведанные земли.</p>'+
+      btn('map','Рядом','',!wide&&!history)+btn('wide','Окрестности','',wide)+btn('atlas','Мой путь','',!!history));
+    land.chart(id('owChart'),wide,game,history);
   }
-  const swap=()=>party.heroes.length===1?choose():send('switch');
+  async function swap(){
+    if(party.heroes.length===1)return choose();
+    if(await send('switch')){close();note(art.classes[hero().cls].ru+' · ур. '+hero().level);}
+  }
   async function click(e){
     const button=e.target.closest('[data-do]');if(!button)return;
     const k=button.dataset.do,v=button.dataset.value;
     const actions={close,enter:ui.enter,exit:leave,
       tower:()=>{close();art.tower();},stopAuto:()=>{art.stopAuto();ui.enter();},
       controls:()=>controls(),bind:()=>capture(v),preset:()=>preset(v),
-      choose,bag:inventory,archive,projects,menu,fs:fullscreen,map:minimap,swap,use:()=>interact(),shop:ui.shop,
+      atlas:async()=>{const r=await send('atlas');if(r?.atlas&&!shade.hidden&&paper.contains(button))minimap(false,r.atlas);},
+      choose,bag:inventory,archive,projects,menu,fs:fullscreen,map:minimap,wide:()=>minimap(true),swap,use:()=>interact(),shop:ui.shop,
+      talk:()=>{const [i,n]=v.split('-').map(Number),p=closest();if(p.i===i&&distance(p)<=42)conversation(p,n);},
       confirmUse:()=>{if(+v===closest().i)interact('yes');},period:()=>interact(v),
       say:()=>{send('say',{text:id('owSay').value});close();},
-      select:()=>panel(label(v),picture(v)+escape(art.classes[v].role)+'<br>'+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
+      select:()=>panel(label(v),picture(v,'bare')+escape(art.classes[v].role)+'<br>'+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
       create:async()=>{if(await send('create',{cls:v}))close();},
+      equip:async()=>{if(await send('equip',{slot:+v}))inventory();},
       train:async()=>{if(await send('train',{what:/^\d$/.test(v)?+v:v}))inventory();},
       stance:async()=>{if(await send('stance',{mode:v}))inventory();},
       give:async()=>{button.disabled=true;if(await send('give',{project:+v}))projects();else button.disabled=false;},
@@ -388,13 +438,19 @@
   }
 
   function attack(skill){
-    if(!party||offline||!shade.hidden||hero().dead||hero().ready[skill]>serverNow()||party.next>serverNow())return;
+    if(!party||attackBusy||offline||!shade.hidden||hero().dead||hero().ready[skill]>serverNow()||party.next>serverNow())return;
     const valid=game.mobs.filter(m=>m.hp>0&&distance(m)<=hero().reach+(skill===2?30:0));
     const score=m=>aim?Math.hypot(m.x-aim.x,m.y-aim.y):distance(m);
     const target=valid.sort((a,b)=>score(a)-score(b))[0];
     if(!target){if(!(held||keys.attack)||skill)note(msg.range);return;}
     face=target.x>=party.x?1:-1;
-    send('hit',{mob:target.id,skill}).then(r=>{if(r){swing=performance.now();actor.target=target;actor.hit=r.damage;actor.special=skill;}});
+    const tag=generation;
+    attackBusy=true;swing=performance.now();actor.target=target;actor.special=skill;
+    send('hit',{mob:target.id,skill}).then(r=>{
+      if(tag!==generation)return;
+      attackBusy=false;
+      if(r?.damage){hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
+    });
   }
   function draw(t=performance.now()){
     if(!ui.active)return;
@@ -406,10 +462,18 @@
     const W=scene.width,H=scene.height;
     if(letters.canvas.width!==w||letters.canvas.height!==h){letters.canvas.width=w;letters.canvas.height=h;}
     letters.clearRect(0,0,w,h);
-    const walk=Math.hypot(actor.x-party.x,actor.y-party.y)>1;
-    actor.x+=(party.x-actor.x)*.22;actor.y+=(party.y-actor.y)*.22;
+    const moving=!offline&&!hero().dead&&shade.hidden&&!document.hidden;
+    const vx=moving?Math.max(-1,Math.min(1,dx+(keys.right?1:0)-(keys.left?1:0))):0;
+    const vy=moving?Math.max(-1,Math.min(1,dy+(keys.down?1:0)-(keys.up?1:0))):0;
+    const oldX=actor.x,oldY=actor.y,dt=land.frame(t,vx,vy);
+    updateInteraction();
+    const walk=!!(vx||vy)&&Math.hypot(actor.x-oldX,actor.y-oldY)>.01;
+    if(vx&&t-swing>320)face=Math.sign(vx);
+    if(moving&&land.moving&&!sending&&t-lastSend>=145)tick();
+    if(moving&&(held||keys.attack))attack(0);
     camX=Math.round(actor.x-W/2);camY=Math.round(actor.y-H/2);
-    q.fillStyle='#111422';q.fillRect(0,0,W,H);q.save();q.translate(-camX,-camY);q.drawImage(land,0,0);
+    q.fillStyle='#111422';q.fillRect(0,0,W,H);q.save();q.translate(-camX,-camY);
+    land.draw(q,camX,camY,W,H);
     const time=t/1000,now=serverNow();
     const text=(x,y,s,color='#ffdc96',energyCost=0)=>{
       const g=letters;
@@ -426,12 +490,13 @@
         g.fillText(String(energyCost),left+base+16,y);
       }
     };
-    function person(cls,x,y,state,flip=false,anim=0,white=false){
-      x=Math.round(x);y=Math.round(y);const f=art.hero(cls,state,time,anim);
+    function person(cls,x,y,state,flip=false,anim=0,white=false,outfit='steel'){
+      x=Math.round(x);y=Math.round(y);const f=art.hero(cls,state,time,anim,outfit);
       q.fillStyle='#10101b88';q.fillRect(x-9,y-2,18,4);
       q.drawImage(white?(flip?f.whiteF:f.white):(flip?f.flip:f.c),x-(state==='dead'?17:32),y-(state==='dead'?14:54));
     }
-    for(const [x,y,k,label] of map.places){
+    for(const {x,y,name:k,label} of land.places){
+      if(x<camX-50||x>camX+W+50||y<camY-50||y>camY+H+50)continue;
       const npc=creators[k];
       if(npc&&atlas.naturalWidth){
         const frame=[0,1,0,3,0,1,0,2][(Math.floor(time*5)+npc.row*3)%8];
@@ -443,26 +508,40 @@
         for(let i=0;i<8;i++)q.fillRect(x-9+(i*5)%18,y-Math.floor((time*12+i*7)%29),1,2);
       }
       text(x,y-(npc?32:k==='cache'?17:k==='board'?31:47),label);
+      if(npc&&Math.hypot(x-actor.x,y-actor.y)<=42){
+        q.fillStyle='#ffdc96';q.fillRect(x+11,y-29,10,7);q.fillRect(x+12,y-22,2,2);
+        q.fillStyle='#20162d';for(let i=0;i<3;i++)q.fillRect(x+13+i*3,y-26,1,1);
+      }
     }
     for(const m of game.mobs){
       if(!m.hp||m.x<camX-50||m.x>camX+W+50||m.y<camY-50||m.y>camY+H+50)continue;
       const frame=art.mob(m.sprite,m.id,time);if(!frame)continue;
-      const x=m.x,y=m.y;
+      const pos=land.sample(m,dt,now);
+      const lunge=m.last&&now-m.last<.22?Math.sin((now-m.last)*14)*5:0;
+      const x=Math.round(pos.x+Math.sign(actor.x-pos.x)*lunge),y=Math.round(pos.y);
+      if(m.wind&&m.wind>now&&m.wind-now<.5){
+        q.fillStyle='#ff632e';q.fillRect(x-11,y+2,Math.ceil(22*(1-(m.wind-now)*2)),2);
+      }
       q.fillStyle='#0c102066';q.fillRect(x-9,y-2,18,4);
-      q.drawImage(x>actor.x?frame.flip:frame.c,x-Math.floor(frame.w/2),y-frame.h);
+      const sprite=x>actor.x?frame.flip:frame.c;
+      if(actor.victim?.id===m.id&&t-hitTime<85)q.filter='brightness(2)';
+      q.drawImage(sprite,x-Math.floor(frame.w/2),y-frame.h);q.filter='none';
       const top=y-frame.h-5;
       q.fillStyle='#31192b';q.fillRect(x-13,top,26,3);q.fillStyle='#ef6b52';q.fillRect(x-12,top+1,Math.ceil(24*m.hp/m.maximum),1);
       const price=power&&!m.paid?power.cost[m.kind]:0;
-      text(x,top-3,m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru,'#ffd3ab',price);
+      text(x,top-3,(m.angry?'! ':'')+(m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru),m.angry?'#ff8b67':'#ffd3ab',price);
     }
     for(const a of game.others){
-      person(a.cls,a.x,a.y,a.dead?'dead':'idle');
-      text(Math.round(a.x),Math.round(a.y)-32,a.until>now?a.bubble:a.name,'#9bdefb');
+      const pos=land.sample(a,dt,now);
+      if(pos.x<camX-35||pos.x>camX+W+35||pos.y<camY-25||pos.y>camY+H+45)continue;
+      const since=now-a.attack,run=now-a.at<.4&&(a.vx||a.vy);
+      person(a.cls,pos.x,pos.y,a.dead?'dead':since<.36?'attack':run?'run':'idle',a.face<0,since,false,kit(a,a.second));
+      text(pos.x,pos.y-32,a.until>now?a.bubble:a.name,'#9bdefb');
     }
     const a=party.heroes[1-party.active],x=Math.round(actor.x),y=Math.round(actor.y);
-    if(a)person(a.cls,x-21*face,y+8,a.dead?'dead':walk?'run':'idle',face<0);
+    if(a)person(a.cls,x-21*face,y+8,a.dead?'dead':walk?'run':'idle',face<0,0,false,kit(a,!party.active));
     const hit=(t-swing)/1000,attacking=actor.target&&hit<.36;
-    person(hero().cls,x,y,hero().dead?'dead':attacking?'attack':walk?'run':'idle',face<0,hit,t-hurt<90);
+    person(hero().cls,x,y,hero().dead?'dead':attacking?'attack':walk?'run':'idle',face<0,hit,t-hurt<90,kit(hero(),party.active));
     if(flash&&t-flash<400){
       q.fillStyle='#aafbe6';for(let i=0;i<10;i++)q.fillRect(x+((i*13)%26)-12,y-Math.floor((t-flash)/12+i),2,3);
     }
@@ -473,7 +552,10 @@
         q.fillStyle=actor.special?'#87ffe6':'#ffce73';
         q.fillRect(Math.round(x+(b.x-x)*d),Math.round(y-12+(b.y-y)*d),2,actor.special?4:2);
       }
-      text(b.x,b.y-25-Math.floor(hit*42),'−'+actor.hit);
+    }
+    if(actor.victim&&t-hitTime<520){
+      const b=actor.victim;
+      text(b.x,b.y-25-Math.floor((t-hitTime)*.039),'−'+actor.hit);
     }
     if(party.until>now)text(x,y-35,party.bubble);
     if(hero().dead)text(x,y-20,'Возвращение · '+Math.max(0,Math.ceil(hero().dead-now)));
@@ -512,7 +594,7 @@
     art=api;root=document.createElement('div');root.id='ow';root.hidden=true;
     root.innerHTML=`<div id="owLoading" role="status" hidden>Открываем ворота…</div>
       <div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
-      <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
+      <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMap" data-do="map" aria-label="Карта"></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
       <div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${titles.map((v,i)=>btn('attack',v,i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
       <div id="owShade" hidden><div class="paper" role="dialog"></div></div><div id="owNote" hidden></div>`;

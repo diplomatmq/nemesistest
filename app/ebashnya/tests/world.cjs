@@ -141,12 +141,50 @@ const params=signed(user);
     if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
       Buffer.from(await page.evaluate(()=>window.preview),'base64'));
     if(await page.isVisible('[data-do=select]')){
+      await screenshot('ow-heroes');
+      const cast=['paladin','vampire','orc','duelist','berserker','ranger','assassin','monk','gunner'];
+      const checked=await page.evaluate(async ids=>{
+        const matches=[];
+        for(const cls of ids){
+          const img=document.querySelector('[data-do=select][data-value='+cls+'] img');
+          const sprite=new Image();sprite.src='a/heroes/'+cls+'-master.png';
+          await Promise.all([img.decode(),sprite.decode()]);
+          const c=document.createElement('canvas');c.width=c.height=34;
+          const g=c.getContext('2d');
+          g.drawImage(sprite,-15,-23);const expected=c.toDataURL();g.clearRect(0,0,34,34);
+          g.drawImage(img,0,0);if(expected===c.toDataURL())matches.push(cls);
+        }
+        return matches;
+      },cast);
+      assert.deepEqual(checked,cast);
+      if(process.env.OW_CAST){
+        const cls=process.env.OW_CAST;
+        assert.ok(cast.includes(cls));
+        await click('[data-do=select][data-value='+cls+']');await action('create');
+        await page.waitForSelector('#owShade',{state:'hidden'});
+        await click('#owSwap');
+        await page.waitForSelector('#owSpells [data-skill='+({paladin:'holy_light',vampire:'bat_swarm',orc:'smash',
+          ranger:'volley',monk:'chi_wave',assassin:'shadowstep',gunner:'snipe',berserker:'whirlwind',duelist:'lunge'})[cls]+']');
+        assert.equal(state.party.active,1);
+        assert.equal(state.party.heroes[1].cls,cls);
+        await page.waitForTimeout(1000);
+        await screenshot('ow-hero-'+cls);
+        await walk('w',p=>p.y<328);
+        await walk('s',p=>p.y>367);
+        await page.keyboard.press('1');await page.waitForTimeout(450);
+        await screenshot('ow-action-'+cls);
+        assert.deepEqual(errors,[]);
+        console.log('PASS roster and mobile hero',cls);
+        return;
+      }
       await click('[data-do=select][data-value=shaman]');await action('create');
     }
     await page.waitForSelector('#owShade',{state:'hidden'});
     await page.waitForTimeout(600);
     assert.equal(await grid('#owScene'),pixels);
     await screenshot('ow-creators');
+    const slots=()=>page.locator('#owSpells button').evaluateAll(bs=>bs.map(b=>b.dataset.skill));
+    assert.deepEqual(await slots(),['basic','bash','guard','holy_blade','bastion']);
     if(desktop){
       assert.equal(await page.isVisible('#owPad'),false);
       assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
@@ -222,6 +260,7 @@ const params=signed(user);
       const data=c.getContext('2d').getImageData(0,0,32,32).data;
       return data.filter((v,i)=>i%4===3&&v>0).length>300;
     })),true);
+    assert.match(await page.locator('.owCreator p').first().innerText(),/линзу/);
     await screenshot('ow-archive');await action('close');
     await click('#owMap');await page.locator('#owChart').waitFor();
     await screenshot('ow-chart');await action('wide');await action('atlas');
@@ -268,6 +307,19 @@ const params=signed(user);
     await screenshot('ow-mobile');
     await page.keyboard.press('Tab');await page.waitForTimeout(500);
     assert.equal(state.party.active,1);
+    assert.deepEqual(await slots(),['basic','sh_thunder','sh_rage','sh_life','sh_voice']);
+    await page.keyboard.press('1');await page.waitForTimeout(500);
+    assert.equal(state.party.effects[0].tk,'thunder');
+    await screenshot('ow-totem');
+    await page.keyboard.press('4');
+    await page.getByText('Голос предков',{exact:true}).waitFor();
+    await screenshot('ow-skills');await action('close');
+    await page.waitForTimeout(1500);
+    await click('#owSwap');await page.waitForTimeout(500);
+    assert.deepEqual(state.party.effects,[]);
+    assert.deepEqual(await slots(),['basic','bash','guard','holy_blade','bastion']);
+    await page.waitForTimeout(1500);await page.keyboard.press('Tab');await page.waitForTimeout(500);
+    assert.equal(state.party.active,1);
     await page.keyboard.press('i');await action('train');await page.waitForTimeout(400);
     assert.equal(state.party.heroes[1].power,1);
     await action('close');
@@ -299,7 +351,7 @@ const params=signed(user);
       const ctx=document.querySelector('#owScene').getContext('2d');
       const fill=ctx.fillRect.bind(ctx);
       ctx.fillRect=(x,y,w,h)=>{
-        if(w===2&&h===2&&ctx.fillStyle==='#ffce73')window.localSwing=true;
+        if(w===2&&h===2&&ctx.fillStyle==='#5695ea')window.localSwing=true;
         fill(x,y,w,h);
       };
     });

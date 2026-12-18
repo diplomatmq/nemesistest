@@ -195,7 +195,7 @@ window.worldEntrance = (() => {
     });
     return {sky,keep,mid,top,offset,bottom,width,height};
   }
-  function paint(q,sc,art,cls,t,pan,lift){
+  function paint(q,sc,art,cls,t,pan,lift,kit){
     const p=brush(q), settle=ease(t/1.53), open=ease((t-.72)/1.07);
     const step=clamp((t-1.28)/2.07), walk=.42*step+.58*step*step;
     const rise=round(92*(1-settle)+lift);
@@ -245,7 +245,7 @@ window.worldEntrance = (() => {
       const x=round(pan*walk*.5+Math.sin(step*Math.PI*8)*1.6);
       q.globalAlpha=ease(step*6);
       for(let i=0;i<sc.bottom-foot;i++)p(x-7-i*.2,foot+i,14+i*.4,1,'#181426c0');
-      const frame=art.hero(cls,step<1?'run':'idle',step<1?step*2.04:t,0);
+      const frame=art.hero(cls,step<1?'run':'idle',step<1?step*2.04:t,0,kit);
       for(const s of sides)q.drawImage(frame.white,x-32+s,foot-55);
       q.drawImage(frame.c,x-32,foot-54);
       q.globalAlpha=1;
@@ -260,7 +260,7 @@ window.worldEntrance = (() => {
     if(fade){q.globalAlpha=fade;p(0,0,sc.width,sc.height,ink);q.globalAlpha=1;}
   }
 
-  function play(root,art,cls){
+  function play(root,art,cls,kit){
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)return Promise.resolve();
     return new Promise(resolve=>{
       const layer=document.createElement('div');
@@ -294,7 +294,7 @@ window.worldEntrance = (() => {
             sc=landscape(canvas.width,canvas.height,art);
           }
           pan+=(tx-pan)*.12;lift+=(ty-lift)*.12;
-          paint(q,sc,art,cls,t,pan,lift);
+          paint(q,sc,art,cls,t,pan,lift,kit);
           layer.style.setProperty('--progress',t/4.26);
           raf=requestAnimationFrame(frame);
         }catch(e){console.warn('Entrance skipped',e);finish();}

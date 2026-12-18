@@ -1061,12 +1061,12 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
-<link rel="stylesheet" href="world.css">
-<link rel="preload" href="a/creators.png" as="image">
+<link rel="stylesheet" href="world.css?v=453">
+<link rel="preload" href="a/creators.png?v=453" as="image">
 <script src="a/world-art.js"></script>
 <script src="a/world-field.js"></script>
-<script src="a/world-entrance.js"></script>
-<script src="world.js"></script>
+<script src="a/world-entrance.js?v=453"></script>
+<script src="world.js?v=453"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -4358,6 +4358,7 @@ function fatLimb(x0,y0,x1,y1,r,cols,flash){
 function glove(hx,hy,cols,flash,big){const r=big?2.1:1.7;fatLimb(hx,hy,hx+0.01,hy+0.01,r,cols,flash);}
 function drawMainArm(sx,sy,ps,R,o){
   const kind=o.kind,AL=o.baseHand?6:7,cx=Math.cos(ps.armS),cy=Math.sin(ps.armS),hx=Math.round(sx+cx*AL),hy=Math.round(sy+cy*AL),A=R.arm;
+  if(o.linkHands&&o.baseHand&&!o.gart)fatLimb(sx,sy,hx,hy,1.35,R.arm.sleeve,o.flash);
   const wFirst=!o.gart&&Math.sin(ps.blade)<-0.2,wpn=()=>{if(kind==='bow')return;if(o.baseHand&&WSPR_KINDS.has(kind))drawWpnSpr(kind,hx,hy,ps.blade,{look:o.look,side:o.sd,sd:o.sd,flash:o.flash,t:o.t});else drawWeaponKind(g,kind,hx,hy,ps.blade,o.look,o.glint,o.t,{side:o.sd,mf:ps.mf});};
   if(wFirst)wpn();if(o.baseHand)baseHandAt(o.baseHand,hx,hy,o);else{fatLimb(sx,sy,hx,hy,1.5,A.sleeve,o.flash);glove(hx,hy,A.glove,o.flash,true);}if(!wFirst)wpn();if(o.gart&&o.baseHandF)baseHandAt(o.baseHandF,hx,hy,o);
   if(kind==='knuckles'&&!o.flash)knuckle(hx,hy,o.look);
@@ -4365,6 +4366,7 @@ function drawMainArm(sx,sy,ps,R,o){
 }
 function drawOffArm(sx,sy,ps,R,o){
   const kind=o.kind,AL=o.baseHand?6:7,hx=Math.round(sx+Math.cos(ps.armO)*AL),hy=Math.round(sy+Math.sin(ps.armO)*AL),A=R.arm;
+  if(o.linkHands&&o.baseHand&&!o.gart)fatLimb(sx,sy,hx,hy,1.35,R.arm.sleeve,o.flash);
   const ws=(k2,a2)=>o.baseHand?drawWpnSpr(k2,hx,hy,a2,{look:o.look,side:o.sd,flash:o.flash,t:o.t}):drawWeaponKind(g,k2,hx,hy,a2,o.look,0,o.t);
   if(kind==='daggers')ws('daggers',ps.offW);
   if(kind==='bow')drawWeaponKind(g,'bow',hx,hy,ps.offW,o.look,0,o.t,{draw:ps.draw,arrow:ps.arrow});
@@ -8956,7 +8958,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='452';
+const APP_VER='453';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -14023,7 +14025,9 @@ function start(data){
     current:()=>S.cls, nav:()=>EmberNet.nav({tab,modal:!$('modal').hidden}),
     ready:()=>!!S?.cls&&!titleOn&&!busy&&!fight&&!duel&&!GRS&&!AUTO.on&&!fightGoPending&&!window.__mbBusy&&$('modal').hidden,
     next:()=>S?.room||1, portrait:mbPortrait, item:tid=>Object.hasOwn(L.TMAP,tid)?itemIcon(tid):null, classes:L.CLASSES, enemies:L.ENEMIES,
-    hero:(cls,state,t,anim,kit)=>state==='dead'?mbFrames(cls,kit).lying:mbFighterSprite({cls,kit,state,fv:1,ph:0,anim,dur:.36},t),
+    loadWorldCast, skills:L.SKILLS, icon:k=>SKI[k], totem:k=>SHT_IMG[k]?.c,
+    ally:(k,t)=>{const a=ALLY_SPR[k];return a?.[Math.floor(t*8)%a.length];},
+    hero:(cls,state,t,anim,kit,fv=1)=>state==='dead'?mbFrames(cls,kit).lying:mbFighterSprite({cls,kit,state,fv,ph:0,anim,dur:.36},t),
     mob:(type,id,t)=>{const a=sprOf({type,id});return a?.[Math.floor(t*5)%a.length];},
     rng:L.mulberry32, props:mbProps, pay:starsPay, refresh:starsRefresh, notify:msg=>toast(msg,null)
   });
@@ -14372,22 +14376,55 @@ const mbAt=n=>/^[A-Za-z0-9_]{3,}$/.test(n)?'@'+n:n;
 
 /* ---------- 4. sprites: every class drawn once with the game's own rig, then reused for hundreds of fighters ---------- */
 const MBF={};const MBFW=64,MBFH=60,MBFX=32,MBFY=54;
-function mbFrames(cls,kit,path){kit=MB_RENDER_KITS[kit]?kit:'steel';path=path||'';const k=cls+kit+mbArt()+'|'+path;if(MBF[k])return MBF[k];return MBF[k]=mbAs(cls,()=>mbFrames0(cls,kit,path),kit,path);}
+// The nine reserve classes have their own fixed silhouettes. Tower and arena
+// class lists, equipment and combat rules are independent of this atlas.
+const worldSheets=new Map();
+const worldCast=['paladin','vampire','orc','duelist','berserker','ranger','assassin','monk','gunner'];
+async function loadWorldCast(){
+  await Promise.all(worldCast.map(async cls=>{
+    if(worldSheets.has(cls))return;
+    const image=new Image();
+    image.src='a/heroes/'+cls+'.png?v='+APP_VER;
+    await image.decode();
+    if(image.width!==16*MBFW||image.height!==2*MBFH)throw Error('World sheet size: '+cls);
+    worldSheets.set(cls,{image});
+  }));
+}
+function worldFrames(cls){
+  const sheet=worldSheets.get(cls);
+  if(sheet.frames)return sheet.frames;
+  const F={idle:{},run:{},atk:{}};
+  for(const fv of [1,-1]){
+    const cells=Array.from({length:16},(_,i)=>{
+      const c=mk(MBFW,MBFH);
+      ctx2(c).drawImage(sheet.image,i*MBFW,fv===1?0:MBFH,MBFW,MBFH,0,0,MBFW,MBFH);
+      const frame=finish(c);
+      frame.leftHanded=cls==='paladin'||cls==='berserker';
+      return frame;
+    });
+    F.idle[fv]=cells.slice(0,4);F.run[fv]=cells.slice(4,10);F.atk[fv]=cells.slice(10);
+  }
+  const fallen=mk(34,30);
+  ctx2(fallen).drawImage(F.idle[-1][0].c,16,25,34,30,0,0,34,30);
+  F.lying=rotate90(finish(fallen));
+  return sheet.frames=F;
+}
+function mbFrames(cls,kit,path){if(worldSheets.has(cls))return worldFrames(cls);kit=MB_RENDER_KITS[kit]?kit:'steel';path=path||'';const k=cls+kit+mbArt()+'|'+path;if(MBF[k])return MBF[k];return MBF[k]=mbAs(cls,()=>mbFrames0(cls,kit,path),kit,path);}
 /* the class card picture: the hero in the steel set, as he will fight */
-const MB_PORT={};function mbPortrait(cls,kit){kit=MB_RENDER_KITS[kit]?kit:'steel';const k=cls+kit+mbArt();if(MB_PORT[k])return MB_PORT[k];const fr=mbFrames(cls,kit).idle[1][0].c,c=document.createElement('canvas');
+const MB_PORT={};function mbPortrait(cls,kit){kit=MB_RENDER_KITS[kit]?kit:'steel';const k=worldSheets.has(cls)?'atlas:'+cls:cls+kit+mbArt();if(MB_PORT[k])return MB_PORT[k];const fr=mbFrames(cls,kit).idle[1][0].c,c=document.createElement('canvas');
   c.width=34;c.height=34;const q=c.getContext('2d');q.imageSmoothingEnabled=false;q.drawImage(fr,Math.round(17-MBFX),Math.round(31-MBFY));return MB_PORT[k]=c.toDataURL();}
 function mbFrames0(cls,kit,path){
   const C=L.CLASSES[cls],kind=C.weapon,style=C.style,rig=mbRig(cls,kit,path),look=mbLook(kit);
   const one=(state,fv,anim,t)=>{const c=mk(MBFW,MBFH),g0=g,lk0=curLook;g=ctx2(c);curLook=look;
     try{const fake={face:1,fv,state,anim,dur:1,style,kind,aim:fv>0?0.55:-0.55,alt:0,hitT:0};const ps=poseFor(fake,t);
-      drawRig(MBFX,MBFY,1,ps,{t,look,noWeapon:!MB_RENDER_KITS[kit].w,front:fv>0,rig,kind,vx:state==='run'?0.8:0,vy:0});}catch(e){}finally{g=g0;curLook=lk0;}return finish(c);};
+      drawRig(MBFX,MBFY,1,ps,{t,look,linkHands:true,front:fv>0,rig,kind,vx:state==='run'?0.8:0,vy:0});}catch(e){}finally{g=g0;curLook=lk0;}return finish(c);};
   const F={idle:{},run:{},atk:{}},RUNP=2*Math.PI/13;
   for(const fv of [1,-1]){
     F.idle[fv]=[0,1,2,3].map(i=>one('idle',fv,0,i*0.3));
     F.run[fv]=[0,1,2,3,4,5].map(i=>one('run',fv,0,i/6*RUNP));
     F.atk[fv]=[0,1,2,3,4,5].map(i=>one('attack',fv,(i+0.5)/6,0));}
   {const c=mk(34,30),g0=g,lk0=curLook;g=ctx2(c);curLook=look;try{const ps=poseFor({face:1,fv:-1,state:'idle',hitT:0,kind},0);ps.by=0;
-    drawRig(16,28,1,ps,{t:0,look,noWeapon:!MB_RENDER_KITS[kit].w,front:false,rig,kind});}catch(e){}finally{g=g0;curLook=lk0;}F.lying=rotate90(finish(c));}
+    drawRig(16,28,1,ps,{t:0,look,linkHands:true,front:false,rig,kind});}catch(e){}finally{g=g0;curLook=lk0;}F.lying=rotate90(finish(c));}
   return F;
 }
 /* a gold outline around one frame: the player's own fighter keeps it in any crowd */
@@ -14409,6 +14446,7 @@ const mbLateOf=(cls,path)=>Object.keys(L.SKILLS).filter(id=>{const d=L.SKILLS[id
 const MB_KIT_DEF={leather:{ru:'Кожаный',w:'iron_sword',a:'leather_armor',h:'leather_cap',b:'worn_boots',r:1},steel:{ru:'Стальной',w:'steel_blade',a:'steel_armor',h:'warden_visor',b:'steel_boots',r:1},guardian:{ru:'Хранитель',w:'knight_blade',a:'guardian_plate',h:'ancient_crown',b:'guardian_boots',r:3}};
 let MB_KIT_ON='steel';   // v291: the organizer's kit for this massacre (everyone fights in it)
 // The exploration-only kits do not enter the arena's kit selector.
+// Unarmed kits still draw the class hand. noWeapon would suppress the entire limb.
 const worldKits={bare:{},blade:{w:'iron_sword',r:1},tunic:{a:'leather_armor',r:1}};
 const MB_RENDER_KITS={...MB_KIT_DEF,...worldKits};
 const MB_LOOKS={};const mbLook=kit=>{if(kit==='bare'||kit==='tunic')return FIST_LOOK;kit=MB_RENDER_KITS[kit]?kit:'steel';if(MB_LOOKS[kit])return MB_LOOKS[kit];const K=MB_RENDER_KITS[kit];return MB_LOOKS[kit]=Object.assign(weaponLook({tid:K.w,rarity:K.r}),{tid:K.w});};

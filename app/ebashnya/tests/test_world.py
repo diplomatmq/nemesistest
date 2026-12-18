@@ -342,14 +342,95 @@ class Integration(unittest.TestCase):
         c.change(x=380,y=404)
         base=time.time()
         for i in range(2):
-            with patch("time.time",return_value=base+i*20):
-                c.run("hit",mob=0,skill=4)
-            with patch("time.time",return_value=base+i*20+1):
-                self.assertEqual(c.run("hit",mob=0,skill=1)["drops"],[[i,1]])
+            for step in range(5):
+                with patch("time.time",return_value=base+i*20+step):
+                    r=c.run("hit",mob=0,skill=0)
+                    if "drops" in r:
+                        break
+            with patch("time.time",return_value=base+i*20+step):
+                self.assertEqual(r["drops"],[[i,1]])
                 self.assertTrue(c.run("equip",slot=i)["ok"])
                 self.assertFalse(c.run("equip",slot=i)["ok"])
         a,b=c.run("enter")["party"]["heroes"]
         self.assertEqual((a["gear"],a["kills"],b["gear"],b["kills"]),([1,0],0,[1,1],2))
+
+    def test_all_tower_kits(self):
+        self.assertEqual(len(ow.CLASSES),19)
+        for cls in ow.CLASSES:
+            for slot in range(4):
+                with self.subTest(cls=cls,slot=slot):
+                    p=ow.initial(dict(cls=cls,level=12),100)
+                    h=p["heroes"][0]
+                    h.update(ranks=[4]*4)
+                    m=ow.spawn(0,(500,349,"rat","mob"))
+                    battle=ow.combat.Battle(p,h,ow.stats(h),{0:("0",m)},100,
+                        lambda enemy,dmg,primary:dmg,ow.MAP)
+                    battle.cast(slot,m)
+                    self.assertGreater(h["ready"][slot],100)
+                    self.assertEqual(p["cast"]["id"],ow.combat.ability(h,slot)["id"])
+                    self.assertIsNone(ow.combat.ability(h,4))
+                    for t in (101,102):
+                        ow.combat.Battle(p,h,ow.stats(h),{0:("0",m)},t,battle.hit,ow.MAP).tick()
+
+    def test_katana_and_switch(self):
+        c=self.c
+        c.run("enter")
+        c.run("create",cls="shaman")
+        c.change(x=380,y=404,stance="assist")
+        self.assertFalse(c.run("stance",mode="guard")["ok"])
+        self.assertFalse(c.run("hit",mob=0,skill=4)["ok"])
+        with patch.object(ow.combat,"chance",return_value=False):
+            r=c.run("hit",mob=0,skill=0)
+        self.assertEqual(r["damage"],r["party"]["heroes"][0]["atk"])
+        self.assertEqual(r["party"]["cast"]["id"],"basic")
+        self.assertNotIn("stance",r["party"])
+        p=c.run("switch")["party"]
+        self.assertNotIn("cast",p)
+        self.assertEqual(p["heroes"][1]["levels"],[1,0,0,0])
+        self.assertEqual(c.run("hit",skill=2)["reason"],"level")
+        self.assertGreater(p["heroes"][0]["ready"][0],0)
+
+    @patch.object(ow,"patrol")
+    def test_totems_and_visibility(self, _patrol):
+        # Keep the target stationary to isolate healing from incoming slime hits.
+        c,watch=self.c,Client(202)
+        watch.run("enter")
+        c.run("enter")
+        heroes=c.run("create",cls="shaman")["party"]["heroes"]
+        heroes[1].update(level=6,hp=50)
+        c.change(heroes=heroes,x=340,y=404,active=1)
+        base=time.time()
+        for slot in (2,3,1):
+            with patch("time.time",return_value=base):
+                r=c.run("hit",skill=slot)
+                self.assertTrue(r["ok"],r.get("reason"))
+            base+=.4
+        self.assertEqual(r["energy"]["value"],60)
+        with patch("time.time",return_value=base+.25):
+            r=c.run("move",x=0,y=0)
+            self.assertEqual(r["energy"]["value"],59)
+            self.assertGreater(r["party"]["heroes"][1]["hp"],50)
+            self.assertEqual(r["mobs"][0]["hp"],52-round(15*.95*1.18))
+            other=watch.run("move",x=0,y=0)["others"][0]
+            self.assertEqual(other["cls"],"shaman")
+            self.assertEqual({e["tk"] for e in other["effects"]},{"rage","life","thunder"})
+            self.assertNotIn("heroes",other)
+            self.assertFalse(c.run("hit",skill=1)["ok"])
+            self.assertEqual(c.run("switch")["party"]["effects"],[])
+            other=watch.run("move",x=0,y=0)["others"][0]
+            self.assertNotIn("effects",other)
+            self.assertEqual(other["cls"],"samurai")
+        with patch("time.time",return_value=base+2):
+            self.assertEqual(c.run("move",x=0,y=0)["mobs"][0]["hp"],r["mobs"][0]["hp"])
+
+    def test_tower_skill_ranks(self):
+        c=self.c
+        save=json.loads(s.db.execute("SELECT data FROM saves WHERE uid=?",(c.uid,)).fetchone()[0])
+        save["skills"]=dict(k_iai=3,k_breath=2,sh_thunder=5)
+        s.db.execute("UPDATE saves SET data=? WHERE uid=?",(json.dumps(save),c.uid))
+        s.db.commit()
+        self.assertEqual(c.run("enter")["party"]["heroes"][0]["levels"],[3,1,1,2])
+        self.assertEqual(c.run("train",what=0)["party"]["heroes"][0]["levels"],[4,1,1,2])
 
     def test_coop_and_reconnect(self):
         a,b=self.c,Client(202)
@@ -357,15 +438,16 @@ class Integration(unittest.TestCase):
             c.run("enter")
             c.change(x=380,y=404)
         self.assertEqual(len(a.run("move",x=0,y=0)["others"]),1)
-        self.assertTrue(a.run("hit",mob=0,skill=1)["ok"])
+        dash=a.run("hit",mob=0,skill=1)
+        self.assertTrue(dash["ok"])
         self.assertEqual(a.run("hit",mob=0,skill=1)["reason"],"cooldown")
         a.run("leave")
-        won=b.run("hit",mob=0,skill=4)
+        won=b.run("hit",mob=0,skill=3)
         self.assertEqual(won["party"]["gold"],12)
         self.assertEqual(won["energy"]["value"],59)
         got=a.run("enter")
         self.assertEqual(got["party"]["gold"],12)
-        self.assertEqual(got["party"]["x"],380)
+        self.assertAlmostEqual(got["party"]["x"],dash["party"]["x"])
         self.assertEqual(a.run("enter")["party"]["gold"],12)
         self.assertEqual(a.permit()["energy"]["value"],54)
 

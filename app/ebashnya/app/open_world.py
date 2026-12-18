@@ -4,12 +4,11 @@ import math
 import secrets
 import time
 import world_regions as regions
+import world_combat as combat
 from energy import Wallet, check, dump, Denied, operation
 
-CLASSES = "knight duelist berserker mage necro ranger paladin assassin monk shaman gunner orc vampire gladiator samurai executioner pistoleer candle fairy".split()
-RANGED = "mage fairy ranger gunner shaman necro pistoleer candle".split()
+CLASSES = list(combat.KITS)
 TANK = "knight paladin orc monk".split()
-SUPPORT = "fairy shaman paladin necro candle vampire".split()
 BOOK = [
     ["Свиток зодчего", "Башня была маяком. На северном склоне ещё видны гнёзда для зеркал."],
     ["Чертёж ворот", "Ворота соединяли этажи с долиной. В их раму впаяно семь жил."],
@@ -91,12 +90,11 @@ def stats(hero):
     cls = hero["cls"]
     hp = 90 + hero["level"]*3 + hero["vitality"]*10 + hero["gear"][1]*6 + 30*(cls in TANK)
     power = 9 + hero["level"]//2 + hero["power"]*2 + hero["gear"][0]*2 + 3*(cls not in TANK)
-    style = "ward" if cls in TANK else "spirit" if cls in SUPPORT else "shot" if cls in RANGED else "blade"
     outfit = hero.get("tower", {})
     hp += outfit.get("armor",0)
     power += outfit.get("edge",0)
-    return dict(maxhp=hp, atk=power, style=style, reach=100 if cls in RANGED else 46,
-                need=35+hero["level"]*10, support=cls in SUPPORT)
+    hp, power = combat.attributes(hero,hp,power)
+    return dict(maxhp=hp, atk=power, reach=combat.ability(hero,0)["reach"], need=35+hero["level"]*10)
 
 
 def near(p, x, y):
@@ -114,7 +112,7 @@ def initial(sv, now):
     first["level"] = min(500, max(1, int(sv.get("level", 1))))
     first["hp"] = stats(first)["maxhp"]
     return dict(x=480, y=349, heroes=[first], active=0, gold=0, bag=[0]*len(BOOK),
-                found=[0]*len(BOOK), tick=now, switch=0, stance="follow", next=0,
+                found=[0]*len(BOOK), tick=now, switch=0, next=0,
                 caches=[], seq=0, token="", bubble="", until=0, mark=secrets.token_hex(6))
 
 
@@ -154,7 +152,7 @@ def develop(p, hero, what):
         hero["gear"][i] += 1
     else:
         check(type(what) is int and 0 <= what < 4)
-        check(hero["talent"] > 0 and hero["ranks"][what] < 5, "points")
+        check(hero["talent"] > 0 and combat.rank(hero,what) < 5 and hero["ranks"][what] < 5, "points")
         hero["talent"] -= 1
         hero["ranks"][what] += 1
 
@@ -211,6 +209,11 @@ def patrol(m, origin, now, people, p, hero):
     closest=min(targets,key=lambda a:near(m,a["x"],a["y"]),default=None)
     distance=near(m,closest["x"],closest["y"]) if closest else math.inf
     dt=min(.45,max(0,now-m.get("stamp",now)))
+    if m.get("stun",0)>now:
+        m["stamp"]=now
+        return
+    if m.get("slow",0)>now:
+        dt*=.45
     if distance>(114 if m.get("angry") else 72):
         phase=now*.72+m["id"]%23
         dest=(x+math.sin(phase)*12,y+math.cos(phase*.75)*8)
@@ -232,12 +235,13 @@ def patrol(m, origin, now, people, p, hero):
         if mark==p["mark"] and now>=m["wind"] and not hero["dead"]:
             m.update(last=now,wind=now+1.35)
             damage=MONSTERS[m["kind"]][1]
-            guard=len(p["heroes"])>1 and p["stance"]=="guard"
-            damage-=2*(hero["cls"] in TANK)+2*(hero["spec"]=="ward")+2*guard+hero["gear"][1]//3
-            if now>=p.get("block",0):
-                hero["hp"]=max(0,hero["hp"]-max(1,damage))
-                if not hero["hp"]:
-                    hero.update(losses=hero["losses"]+1,dead=now+5)
+            damage-=2*(hero["cls"] in TANK)+2*(hero["spec"]=="ward")+hero["gear"][1]//3
+            damage, counter=combat.defend(p,hero,m,damage,now)
+            if counter:
+                m["_counter"]=counter
+            hero["hp"]=max(0,hero["hp"]-damage)
+            if not hero["hp"]:
+                hero.update(losses=hero["losses"]+1,dead=now+5)
     else:
         m.pop("wind",None)
     m["stamp"]=now
@@ -275,48 +279,28 @@ def monsters(db, clan, rows, now, p, others, target=None):
             was_active=m.get("angry") or near(m,*spec[:2])>17
             patrol(m,spec,now,players,p,hero)
             if m.get("angry") or was_active or idx==target:
-                db.execute('''INSERT INTO ow_encounter(slot,state) VALUES(?,?)
-                    ON CONFLICT(slot) DO UPDATE SET state=excluded.state''',(slot,dump(m)))
+                m["_dirty"]=True
         result[idx]=(slot,m)
     return result
 
 
-def strike(db, wallet, p, hero, name, pair, skill, now, season):
+def harm(db, wallet, p, name, slot, m, dmg, primary, now, season):
     uid = wallet.uid
-    slot, m = pair
     kind = m["kind"]
-    check(type(skill) is int and 0 <= skill <= 4)
-    check(now >= max(p["next"], hero["ready"][skill]), "cooldown")
-    check(m["hp"] > 0, "gone")
-    s = stats(hero)
-    check(near(p, m["x"], m["y"]) <= s["reach"] + (30 if skill == 2 else 0), "range")
     people = m["contributors"]
     if str(uid) not in people:
-        check(len(people) < 32, "crowded")
-        wallet.spend(kind, "mob:"+m["born"], slot=slot)
+        try:
+            check(len(people) < 32, "crowded")
+            wallet.spend(kind, "mob:"+m["born"], slot=slot)
+        except Denied as exc:
+            if primary or str(exc) not in ("energy","crowded"):
+                raise
+            return 0
         people[str(uid)] = dict(index=p["active"], name=name, damage=0)
-    rank = hero["ranks"][skill-1] if skill else 0
-    dmg = round(s["atk"] * [1, 1.8, 1.4, .8, 2.8][skill] * (1+.12*rank+.18*(hero["spec"]=="fury")))
-    if skill == 1 and s["style"] == "blade" and m["hp"]*2 <= m["maximum"]:
-        dmg += s["atk"]
-    if skill == 2 and s["style"] == "shot" and near(p, m["x"],m["y"]) > 60:
-        dmg += s["atk"]
-    if skill == 4 and s["style"] == "spirit":
-        hero["hp"] = min(s["maxhp"], hero["hp"]+10)
-    companion = len(p["heroes"]) == 2 and not p["heroes"][1-p["active"]]["dead"]
-    if companion and p["stance"] == "assist":
-        dmg += stats(p["heroes"][1-p["active"]])["atk"]//4
-    p["next"] = now+.36
-    hero["ready"][skill] = now+[.52, 3, 5, 9, 14][skill]
+    dmg = min(dmg,m["hp"])
     people[str(uid)]["damage"] += min(dmg, m["hp"])
     m["hp"] = max(0, m["hp"]-dmg)
     health, hit, xp = MONSTERS[kind]
-    if skill == 3:
-        heal = 17 + 5*rank + 14*s["support"]
-        hero["hp"] = min(s["maxhp"], hero["hp"]+heal)
-    if skill == 1 and s["style"] == "ward":
-        p["block"]=now+1.5
-    p.update(attack_at=now,face=1 if m["x"]>=p["x"] else -1)
     if not m["hp"]:
         m["respawn"] = now + (12 if kind=="mob" else 45)
         for recipient, participant in people.items():
@@ -328,7 +312,7 @@ def strike(db, wallet, p, hero, name, pair, skill, now, season):
             title = "Страж повержен" if kind=="guardian" else "Победа над хранителем"
             event(db, now, season, title, detail)
             event(db, now, season, "Первая победа · "+title, detail, "first:"+kind)
-    db.execute("UPDATE ow_encounter SET state=? WHERE slot=?", (dump(m), slot))
+    m["_dirty"]=True
     return dmg
 
 
@@ -340,7 +324,7 @@ def run(server, user, b, cfg):
           server._session_ok(uid, sid), "session")
     allowed = {"status": [], "shop": [], "refill":["version","key"], "convert":["version","key","quote"],
                "buy":["version","key","pack"], "enter":[], "create":["cls"], "move":["x","y","steps","zone"],
-               "hit":["mob","skill","steps"], "equip":["slot"], "switch":[], "stance":["mode"], "train":["what"],
+               "hit":["mob","skill","steps"], "equip":["slot"], "switch":[], "train":["what"],
                "projects":[], "give":["project"], "use":["place","period","steps"], "leave":[], "say":["text"],
                "atlas":[]}
     check(cmd in allowed and b.keys() <= set(allowed[cmd]+["cmd","sid","token","seq"]))
@@ -373,10 +357,14 @@ def run(server, user, b, cfg):
         if not p:
             p = initial(sv, now)
         first = p["heroes"][0]
+        if first["cls"] != sv["cls"]:
+            combat.clear(p)
         first["cls"] = sv["cls"]
+        learned=sv.get("skills") if isinstance(sv.get("skills"),dict) else {}
+        skills={k["id"]:server.as_int(learned.get(k["id"]),0,5) for k in combat.KITS[first["cls"]]["skills"]}
         look = server._look(sv) if isinstance(sv.get("eq"),dict) else {}
         armor = sum(1+look[k]["r"] for k in ("a","h","b") if k in look)
-        first["tower"] = dict(level=server.as_int(sv.get("level"),1,500), xp=server.as_int(sv.get("xp")),
+        first["tower"] = dict(skills=skills, level=server.as_int(sv.get("level"),1,500), xp=server.as_int(sv.get("xp")),
                               path=look.get("p",""), kit=[look[k]["tid"] for k in ("w","h","a","b") if k in look],
                               armor=armor,edge=1+look["w"]["r"] if "w" in look else 0)
         first["level"] = max(first["level"], min(500, int(sv.get("level", 1))))
@@ -390,6 +378,7 @@ def run(server, user, b, cfg):
         check(p and b.get("token")==p["token"] and p["token"] and p.get("session")==sid, "session")
         check(type(b.get("seq")) is int and p["seq"] < b["seq"] < 2**53, "replay")
         p["seq"] = b["seq"]
+    p.pop("stance",None)
     season = int((server._season() or {}).get("n") or 0)
     cid = server._clan_of(uid)
     clan = str(season)+"/"+str(cid) if cid else ""
@@ -418,6 +407,20 @@ def run(server, user, b, cfg):
             p["face"]=1 if dx>0 else -1
     others=[json.loads(raw) for raw in regions.peers(db,uid,p,now)]
     mobs=monsters(db,clan,rows,now,p,others,b.get("mob") if cmd=="hit" else None)
+    def hit(m,dmg,primary):
+        return harm(db,wallet,p,name,mobs[m["id"]][0],m,dmg,primary,now,season)
+
+    battle=combat.Battle(p,hero,stats(hero),mobs,now,hit,MAP)
+    counters=[(m,m.pop("_counter")) for _,m in mobs.values() if "_counter" in m]
+    if hero["dead"] or cmd in ("leave","switch"):
+        combat.clear(p)
+    elif p.get("effects") or counters:
+        if server.is_flagged(uid):
+            combat.clear(p)
+        else:
+            battle.tick()
+            for m,mult in counters:
+                battle.deal(m,mult,{})
     if hero["dead"] and cmd not in ("enter","leave","move"):
         # Commit a lethal enemy attack even if it interrupted another action.
         out["interrupted"]=True
@@ -434,17 +437,14 @@ def run(server, user, b, cfg):
     elif cmd=="switch":
         check(len(p["heroes"])==2 and now >= p["switch"], "cooldown")
         p.update(active=1-p["active"], switch=now+1.5)
-    elif cmd=="stance":
-        check(b.get("mode") in ("guard","follow","assist"))
-        p["stance"] = b["mode"]
     elif cmd=="train":
         develop(p, hero, b.get("what"))
     elif cmd=="say":
         check(now >= p.get("talk",0) and isinstance(b.get("text"),str), "cooldown")
         p.update(talk=now+4, bubble=" ".join(b["text"].split())[:60], until=now+6)
     elif cmd=="hit":
-        check(type(b.get("mob")) is int and b["mob"] in mobs)
-        out["damage"] = strike(db, wallet, p, hero, name, mobs[b["mob"]], b.get("skill"), now, season)
+        target=mobs[b["mob"]][1] if b.get("mob") is not None else None
+        out["damage"]=battle.cast(b.get("skill"),target)
     elif cmd=="give":
         rows = donate(db, p, clan, uid, name, b.get("project"), season, now)
     elif cmd=="use":
@@ -493,6 +493,10 @@ def run(server, user, b, cfg):
                 grant(p, p["active"], 0, 4 if kind=="vault" else int(i==5))
     elif cmd=="leave":
         p["token"] = ""
+    for slot,m in mobs.values():
+        if m.pop("_dirty",False) or m.get("slow",0)>now:
+            db.execute("""INSERT INTO ow_encounter(slot,state) VALUES(?,?)
+                ON CONFLICT(slot) DO UPDATE SET state=excluded.state""",(slot,dump(m)))
     if cmd in ("projects","give","enter"):
         out["projects"] = [dict(total=r["total"], done=r["done"], members=list(r["members"].values()),
                                 mine=r["members"].get(str(uid),{}).get("n",0)) for r in rows]
@@ -514,7 +518,7 @@ def run(server, user, b, cfg):
         out.setdefault("loot", []).append([xp,material])
         db.execute("DELETE FROM ow_reward WHERE uid=? AND encounter=?", (uid, encounter))
     hero=p["heroes"][p["active"]]
-    if cmd=="move" or cmd=="enter" or "steps" in b:
+    if cmd in ("move","enter","hit") or "steps" in b:
         refresh=cmd=="enter" or last_zone!=regions.cell(p) or ("zone" in b and list(last_zone)!=b["zone"])
         regions.explore(db,uid,p,MAP,out,refresh)
     if cmd=="atlas":
@@ -522,6 +526,12 @@ def run(server, user, b, cfg):
     public=dict(x=p["x"],y=p["y"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
                 bubble=p["bubble"],until=p["until"],dead=hero["dead"],gear=hero["gear"],second=p["active"],
                 vx=p.get("vx",0),vy=p.get("vy",0),face=p.get("face",1),at=now,attack=p.get("attack_at",0))
+    if p.get("attack_at",0)>now-.6:
+        public["cast"]=p.get("cast")
+    visible=[{k:v for k,v in e.items() if k in ("id","tk","x","y","end","ally","n","zap","tx","ty","r","type","k")}
+             for e in p.get("effects",[]) if e["type"]!="dot"]
+    if visible:
+        public["effects"]=visible
     if cmd=="leave":
         db.execute("DELETE FROM ow_presence WHERE uid=?",(uid,))
     else:
@@ -545,12 +555,14 @@ def run(server, user, b, cfg):
             if not a["vx"] and not a["vy"]:
                 del a["vx"],a["vy"]
     p.pop("session",None)
+    p["effects"]=visible
     out["mobs"] = []
     for _, m in (mobs[key] for key in sorted(mobs)):
         m["paid"] = str(uid) in m.pop("contributors")
         m.pop("born")
         m.pop("stamp",None)
         m.pop("victim",None)
+        m.pop("judge",None)
         m["x"]=round(m["x"],2)
         m["y"]=round(m["y"],2)
         if cmd=="move" and "steps" in b:
@@ -559,7 +571,7 @@ def run(server, user, b, cfg):
                     m.pop(key,None)
         out["mobs"].append(m)
     for h in p["heroes"]:
-        h.update(stats(h))
+        h.update(stats(h),**combat.training(h))
     if cmd in ("enter","use") or rewards:
         out["book"] = [[title, story if p["found"][i] else ""] for i,(title,story) in enumerate(BOOK)]
     return dict(out, party=p, energy=wallet.view())

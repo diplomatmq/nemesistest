@@ -2,7 +2,7 @@
   'use strict';
   const id=s=>document.getElementById(s), ui=window.WorldUI={active:false};
   const atlas=new Image();
-  atlas.src='a/creators.png';
+  atlas.src='a/creators.png?v=453';
   const creators={
     elder:{row:0,name:'Ивар',job:'Хранитель света',line:'Я поставил первую линзу на вершину Башни. Теперь каждый новый этаж уносит её выше.'},
     smith:{row:1,name:'Мирон',job:'Мастер горна',line:'Я выковал петли для ворот. Прошло семь веков, а скрипит до сих пор только левая.'},
@@ -46,9 +46,33 @@
   atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
   const msg={unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
-  const titles=['Атака','Натиск','Охват','Обет','Гроза'];
-  const styles={ward:['Блок','Первый навык блокирует ответный удар.'],spirit:['Душа','Гроза лечит ещё на 10.'],shot:['Залп','Охват сильнее на дистанции свыше 60.'],blade:['Иай','Натиск сильнее против цели с половиной здоровья.']};
-  function technique(i){return ({ward:1,spirit:4,shot:2,blade:1})[hero().style]===i?styles[hero().style][0]:titles[i];}
+  const basics={katana:'Катана',sword:'Меч',rapier:'Укол',bow:'Стрела',gun:'Выстрел',axe:'Топор',hammer:'Молот',
+    fists:'Кулак',claws:'Когти',knuckles:'Кулак',daggers:'Клинки',twin:'Клинки',staff:'Магия',scythe:'Тьма'};
+  const skillsOf=h=>art.classes[h.cls].skills.map(key=>art.skills[key]);
+  function skillsPanel(h){
+    return skillsOf(h).map((s,i)=>{
+      const level=h.levels[i],passive=s.kind==='passive',locked=h.level<s.unlock;
+      const desc=s.info(level||1),cd=passive?'Пассивный':s.cd(level||1).toFixed(1)+' с';
+      const train=locked?'С ур. '+s.unlock:level===5?'Макс.':btn('train','Улучшить +',i);
+      return '<article class="owSkill"><img alt="" src="'+art.icon(s.icon)+'"> <strong>'+escape(s.ru)+
+        '</strong> · '+level+'/5<p>'+escape(desc)+'</p>'+cd+' · '+train+'</article>';
+    }).join('');
+  }
+  function loadBar(h){
+    const c=art.classes[h.cls],skills=skillsOf(h);
+    const basic=({shaman:'Молния',orc:'Топор',vampire:'Клинок'})[h.cls]||basics[c.weapon]||'Удар';
+    id('owSpells').querySelectorAll('button').forEach((el,i)=>{
+      const s=skills[i-1],passive=i===4,locked=s&&h.level<s.unlock;
+      const title=s?s.ru+(passive?' · пассивный':''):basic;
+      el.dataset.skill=s?s.id:'basic';
+      el.setAttribute('aria-label',title);
+      el.innerHTML=(s?'<img alt="" src="'+art.icon(s.icon)+'">':'')+'<span></span>';
+      el.dataset.label=locked?'Ур. '+s.unlock:passive?'Пассив':s?'':basic;
+      el.classList.toggle('locked',!!locked);
+      names[i?'skill'+i:'attack']=title;
+    });
+    refreshHints();
+  }
   let art,root,scene,q,letters,shade,paper,land,game,party,power,powerTime=0,stamp=0,seq=0;
   let queue=Promise.resolve(),generation=0,drawId=0,timer=0,noticeTimer,announced=false,entering=false;
   let offline=false,lastSend=0,sending=false,attackBusy=false,hitTime=0;
@@ -124,7 +148,7 @@
         if(r.world&&r.intro&&!announced){
           const show=()=>{if(ui.active||announced)return;if(!art.ready()||!root.hidden)return setTimeout(show,1500);
             announced=true;
-            panel('За пределами Башни обнаружен новый мир',`<canvas class="reveal" width="202" height="70"></canvas><p>На старой дороге горят огни. Выбери спутника и отправляйся на поиски Создателей.</p>${btn('enter','Открытый мир','',true)} ${btn('close','Позже')}`);
+            panel('За пределами Башни обнаружен новый мир',`<canvas class="reveal" width="202" height="70"></canvas><p>На старой дороге горят огни. Выбери второго героя и отправляйся на поиски Создателей.</p>${btn('enter','Открытый мир','',true)} ${btn('close','Позже')}`);
             worldEntrance.preview(paper.querySelector('.reveal'),art,art.current());
           };show();
         }
@@ -145,12 +169,18 @@
       swing=hitTime=hurt=flash=0;face=1;aim=null;sending=attackBusy=false;
     }
     land.accept(r);
-    if(party&&party.active!==r.party.active)flash=performance.now();
+    const changed=!party||party.active!==r.party.active||hero().cls!==r.party.heroes[r.party.active].cls;
+    const refresh=changed||hero().level!==r.party.heroes[r.party.active].level;
+    if(changed){
+      if(party)flash=performance.now();
+      actor.target=actor.victim=null;swing=hitTime=hurt=0;held=false;delete keys.attack;
+    }
     if(party&&hero().hp>r.party.heroes[party.active].hp)hurt=performance.now();
     party=r.party;stamp=performance.now();Object.assign(game,r);ui.energy(r.energy);
     if(r.loot)note(r.loot.map(([n,i])=>'+'+n+' опыта и золота · '+game.book[i][0]).join(' / '));
     if(r.drops)note('Добыча второго героя · '+r.drops.map(([i,n])=>(i?'доспех':'оружие')+' +'+n).join(', ')+' · Открой «Герои»');
     const h=hero(),other=party.heroes[1-party.active];
+    if(refresh)loadBar(h);
     const head=`${picture(h.cls,kit(h,party.active))}<span>${label(h.cls)} · ${h.level}<br>♥ ${h.hp} / ${h.maxhp}</span>`;
     if(id('owHero').innerHTML!==head)id('owHero').innerHTML=head;
     const portrait=other?picture(other.cls,kit(other,!party.active))+'<span>Сменить · '+other.level+'</span>':'+ Герой';
@@ -219,10 +249,12 @@
         }
         return retry(msg[r.reason]||'Сервер не разрешил вход.');
       }
+      try{await art.loadWorldCast();}
+      catch{return retry('Не удалось загрузить героев. Проверь соединение и повтори вход.');}
       offline=false;generation++;ui.active=true;seq=0;announced=true;
       apply(r);art.nav();EmberFS.enterWorld(note);
       id('owLoading').hidden=true;
-      await window.worldEntrance?.(root,art,hero().cls);
+      await window.worldEntrance?.(root,art,hero().cls,kit(hero(),party.active));
       if(!ui.active)return;
       id('owStage').hidden=false;draw();tick();
       if(party.heroes.length===1)choose();
@@ -257,13 +289,13 @@
     if(!ui.active||tag!==generation)return;
     sending=false;
     const busy=land.moving||dx||dy||Object.keys(keys).length||held;
-    const nearby=game.others.some(a=>a.vx||a.vy)||game.mobs.some(m=>m.angry);
+    const nearby=party.effects.length||game.others.some(a=>a.vx||a.vy)||game.mobs.some(m=>m.angry);
     const period=offline?1100:busy?145:nearby?175:325;
     timer=setTimeout(tick,Math.max(8,period-(performance.now()-lastSend)));
   }
 
   function choose(){
-    panel('Кто пойдёт с тобой?',`<p>Второй герой начинает с 1-го уровня без снаряжения. Первое оружие и доспех добудь в бою. Выбор класса постоянный.</p><div class="grid">${game.classes.filter(c=>c!==party.heroes[0].cls).map(c=>btn('select',picture(c,'bare')+label(c),c)).join('')}</div>`);
+    panel('Второй герой',`<p>Второй герой начинает с 1-го уровня без снаряжения. Первое оружие и доспех добудь в бою. Выбор класса постоянный.</p><div class="grid">${game.classes.filter(c=>c!==party.heroes[0].cls).map(c=>btn('select',picture(c,'bare')+label(c),c)).join('')}</div>`);
   }
   function inventory(){
     const h=hero(),g=h.gear;
@@ -271,18 +303,17 @@
     <p>Опыт ${h.xp} / ${h.need} · урон ${h.atk} · здоровье ${h.hp} / ${h.maxhp}<br>Победы ${h.kills} · поражения ${h.losses}</p>${bar(h.xp,h.need)}
     ${h.tower?`<article>Башня · ур. ${h.tower.level} · опыт ${h.tower.xp}<br>${h.tower.kit.map(t=>art.item(t)).filter(Boolean).map(url=>'<img alt="" src="'+url+'">').join('')} +${h.tower.edge} урона · +${h.tower.armor} здоровья</article>`:''}
     <article>Очки характеристик · ${h.points}<br>${btn('train','Сила '+h.power+' +','power')}${btn('train','Стойкость '+h.vitality+' +','vitality')}</article>
-    <article>Таланты · ${h.talent}<br>${titles.slice(1).map((t,i)=>btn('train',technique(i+1)+' '+h.ranks[i]+'/5 +',i)).join('')}
-    <p>Натиск усиливает удар, Охват увеличивает дальность, Обет лечит, Гроза наносит усиленный урон. ${styles[h.style][1]}</p></article>
+    <h3>Навыки · очков таланта ${h.talent}</h3>${skillsPanel(h)}
     <article>Специализация · ${h.spec? h.spec==='ward'?'Оплот':'Ярость':h.level<2?'со 2-го уровня':btn('train','Оплот −2 урона','ward')+btn('train','Ярость +18%','fury')}</article>
     ${party.active?'<article><strong>Личная добыча</strong><br>'+['Оружие','Доспех'].map((t,i)=>t+' · '+(g[i]?'+'+g[i]:'нет')+
       (h.pack?.[i]>g[i]?btn('equip','Надеть +'+h.pack[i],i,true):'')+'<br>').join('')+'Сражайся этим героем, чтобы добывать его вещи.</article>':''}
     <article>Снаряжение · до 10 ступеней<br>${['Оружие','Доспех'].map((t,i)=>party.active&&!g[i]?'':btn('train',t+' '+g[i]+' → '+(g[i]===10?'макс.':25*(g[i]+1)+' зол.'),i?'armor':'weapon')).join('')}</article>
-    <article>${party.heroes.length===2?btn('swap','Переключиться · '+label(party.heroes[1-party.active].cls),'',true)+'<br>':''}Спутник<br>${party.heroes.length<2?btn('choose','Выбрать героя'):['Следовать','Защищать','Помогать'].map((t,i)=>{const k=['follow','guard','assist'][i];return btn('stance',t,k,k===party.stance);}).join('')}</article>`);
+    <article>${party.heroes.length===2?btn('swap','Переключиться · '+label(party.heroes[1-party.active].cls),'',true):btn('choose','Выбрать второго героя')}</article>`);
   }
   function archive(){
     panel('Архив Создателей',`Расшифровано · ${party.found.filter(Boolean).length} / ${game.book.length}
       ${bar(party.found.filter(Boolean).length,game.book.length)}
-      <h3>Древние создатели</h3>${Object.keys(creators).map(creatorCard).join('')}
+      <h3>Древние создатели</h3>${Object.keys(creators).map(key=>creatorCard(key)).join('')}
       <h3>Реликвии</h3>
       ${game.book.map(([name,story],i)=>`<article><canvas width="16" height="16" data-icon="${i}" class="${party.found[i]?'':'unread'}"></canvas>
       <strong>${party.found[i]?name:'Запись закрыта'}</strong> × ${party.bag[i]}<p>${party.found[i]?story:'Найди следы Создателей в тайниках и боях.'}</p></article>`).join('')}
@@ -316,7 +347,7 @@
   const defaults={up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',attack:'Space',swap:'Tab',
     skill1:'Digit1',skill2:'Digit2',skill3:'Digit3',skill4:'Digit4',use:'KeyE',bag:'KeyI',map:'KeyM',menu:'Escape'};
   const names={up:'Вверх',down:'Вниз',left:'Влево',right:'Вправо',attack:'Атака',swap:'Смена героя',
-    skill1:'Навык 1',skill2:'Навык 2',skill3:'Навык 3',skill4:'Навык 4',use:'Действие',bag:'Герои',map:'Карта',menu:'Меню'};
+    skill1:'Навык 1',skill2:'Навык 2',skill3:'Навык 3',skill4:'Пассивный навык',use:'Действие',bag:'Герои',map:'Карта',menu:'Меню'};
   const keyNames={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Пробел',Escape:'Esc',
     ShiftLeft:'L Shift',ShiftRight:'R Shift',Backquote:'~',Minus:'−',Equal:'=',BracketLeft:'[',BracketRight:']',
     Semicolon:';',Quote:"'",Comma:',',Period:'.',Slash:'/',Backslash:'\\',Backspace:'⌫',NumpadAdd:'Num +',NumpadSubtract:'Num −'};
@@ -337,7 +368,7 @@
       id(idName).title=names[action]+' · '+keyLabel(bindings[action]);
     id('owSpells').querySelectorAll('button').forEach((el,i)=>{
       const key=keyLabel(bindings[i?'skill'+i:'attack']);
-      el.dataset.key=key;el.title=i?key:'ЛКМ или '+key;
+      el.dataset.key=key;el.title=(el.getAttribute('aria-label')||'')+' · '+(i?key:'ЛКМ или '+key);
     });
   }
   function controls(message='Выбери действие и нажми новую клавишу.'){
@@ -405,9 +436,13 @@
       btn('map','Рядом','',!wide&&!history)+btn('wide','Окрестности','',wide)+btn('atlas','Мой путь','',!!history));
     land.chart(id('owChart'),wide,game,history);
   }
+  let swapping=false;
   async function swap(){
+    if(swapping)return;
     if(party.heroes.length===1)return choose();
-    if(await send('switch')){close();note(art.classes[hero().cls].ru+' · ур. '+hero().level);}
+    swapping=true;
+    try{if(await send('switch')){close();note(art.classes[hero().cls].ru+' · ур. '+hero().level);}}
+    finally{swapping=false;}
   }
   async function click(e){
     const button=e.target.closest('[data-do]');if(!button)return;
@@ -420,11 +455,10 @@
       talk:()=>{const [i,n]=v.split('-').map(Number),p=closest();if(p.i===i&&distance(p)<=42)conversation(p,n);},
       confirmUse:()=>{if(+v===closest().i)interact('yes');},period:()=>interact(v),
       say:()=>{send('say',{text:id('owSay').value});close();},
-      select:()=>panel(label(v),picture(v,'bare')+escape(art.classes[v].role)+'<br>'+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
+      select:()=>panel(label(v),picture(v,'bare')+escape(({orc:'Топор, толстая шкура и боевой клич',vampire:'Клинок, рой летучих мышей и жажда крови'})[v]||art.classes[v].role)+'<br>'+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
       create:async()=>{if(await send('create',{cls:v}))close();},
       equip:async()=>{if(await send('equip',{slot:+v}))inventory();},
       train:async()=>{if(await send('train',{what:/^\d$/.test(v)?+v:v}))inventory();},
-      stance:async()=>{if(await send('stance',{mode:v}))inventory();},
       give:async()=>{button.disabled=true;if(await send('give',{project:+v}))projects();else button.disabled=false;},
       exchange:()=>panel('Обмен пропусков','Будут использованы все пропуски · '+power.skips+'. Новый резерв · '+(power.reserve+power.skips*power.rate)+' ⚡<br>'+btn('convert','Подтвердить',power.skips)),
       convert:()=>pay(k,{quote:+v},button),refill:()=>pay(k,{},button),
@@ -437,19 +471,102 @@
     if(actions[k])await actions[k]();
   }
 
+  // Pixel coordinates throughout. Melee basics use the Tower's weapon pose alone.
+  const colors={lightning:'#9feaff',arcane:'#c69aff',arrow:'#ffd580',shadow:'#a578dc',poison:'#8fea65',
+    bullet:'#ffde84',grenade:'#ff8d48',energy:'#75dfff',petal:'#ff9bb8',candle:'#ff973e',bone:'#fff2d6',drain:'#ef6076'};
+  function spark(x,y,color,size=1){
+    q.fillStyle=color;q.fillRect(Math.round(x),Math.round(y),size,size);
+  }
+  function ring(x,y,r,color){
+    for(let i=0;i<48;i++){
+      const a=i*Math.PI/24;
+      spark(x+r*Math.cos(a),y+r*.55*Math.sin(a),color,i%4?1:2);
+    }
+  }
+  function bolt(x,y,tx,ty,age){
+    const steps=Math.max(2,Math.ceil(Math.hypot(tx-x,ty-y)));
+    for(let i=0;i<=steps;i++){
+      const p=i/steps,jitter=Math.sin(i*.4+Math.floor(age*25))*Math.sin(p*Math.PI)*3;
+      const bx=x+(tx-x)*p+jitter,by=y+(ty-y)*p-jitter;
+      spark(bx,by,'#5695ea',2);spark(bx,by,'#d7faff');
+    }
+  }
+  function effects(a,x,y,now){
+    for(const e of a.effects||[]){
+      const left=e.end-now;
+      if(left<=0)continue;
+      if(e.tk){
+        const sprite=art.totem(e.tk),sx=Math.round(e.x),sy=Math.round(e.y);
+        const color={thunder:'#81cdff',rage:'#ff8837',life:'#96f889'}[e.tk];
+        ring(sx,sy,7+Math.round((left*7)%7),color);
+        if(sprite)q.drawImage(sprite,sx-(sprite.width>>1),sy-sprite.height);
+        if(now-e.zap<.3)bolt(sx,sy-19,e.tx,e.ty-10,now-e.zap);
+        spark(sx,sy-23-Math.sin(now*6)*2,color,2);
+      }else if(e.ally){
+        const f=art.ally(e.ally,now);if(!f)continue;
+        for(let i=0;i<e.n;i++){
+          const phase=now*2+i*6.28/e.n,leap=now-e.zap<.45?Math.sin((now-e.zap)*7):0;
+          const sx=x+(leap?(e.tx-x)*leap:0)+Math.cos(phase)*17;
+          const sy=y+(leap?(e.ty-y)*leap:0)+Math.sin(phase)*8;
+          q.drawImage(sx>x?f.flip:f.c,Math.round(sx-f.w/2),Math.round(sy-f.h));
+        }
+      }else if(e.k==='comet'){
+        ring(e.x,e.y,e.r,'#ffb051');
+        for(let i=0;i<11;i++)spark(e.x+left*36+i,e.y-left*110-2*i,i<4?'#ffe997':'#ef793f',5);
+      }else{
+        const color=e.type==='hot'?'#9cf887':e.type==='shield'?'#9befff':'#ffe795';
+        ring(x,y,e.type==='aura'?e.r:13,color);
+        for(let i=0;i<5;i++)spark(x+12*Math.sin(now*4+i*8),y-(left*19+i*7)%24,color);
+      }
+    }
+  }
+  function castFx(cls,b,x,y,age){
+    const a=art.skills[b.id]?.act||{},proj=b.id==='basic'?art.classes[cls].proj:a.proj||(a.k==='bolt'?'arcane':null);
+    const p=Math.min(1,Math.max(0,age/.34)),tx=b.x,ty=b.y;
+    if(proj==='lightning')return bolt(x,y-17,tx,ty-9,age);
+    if(proj){
+      const color=colors[proj]||'#fff3bd';
+      for(const [u,v] of [[tx,ty],...(b.extra||[])]){
+        for(let i=0;i<7;i++){
+          const d=Math.max(0,p-i*.025);
+          spark(x+(u-x)*d,y-15+(v-y+6)*d-(proj==='grenade'?Math.sin(d*Math.PI)*14:0),i?color:'#fffde8',i<3?2:1);
+        }
+      }
+    }else if(b.id==='basic'){
+      return;
+    }else if(a.type==='aoe'||a.k==='cres'||a.k==='wave'||a.type==='fbloom'||a.type==='fsleep'){
+      const sleep=a.type==='fsleep';
+      ring(sleep?tx:x,sleep?ty-9:y-8,a.r*p,sleep?'#dc9aff':a.k==='cres'?'#e7fbff':'#fed583');
+    }else if(a.type==='multi'||a.k==='flurry'||a.type==='strike'||a.type==='dash'||a.k==='iai'){
+      const n=typeof a.n==='function'?a.n(1):a.n||1,phase=Math.floor(p*n);
+      for(let j=-9;j<=9;j++)spark(tx+j,ty-11+(phase%2?j:-j)+phase%3*3,a.fx==='blood'?'#ff785f':'#faf3d1',2);
+    }else if(a.k!=='comet'){
+      ring(x,y,6+14*p,a.type==='heal'?'#95ffb5':'#ffd489');
+    }
+  }
   function attack(skill){
-    if(!party||attackBusy||offline||!shade.hidden||hero().dead||hero().ready[skill]>serverNow()||party.next>serverNow())return;
-    const valid=game.mobs.filter(m=>m.hp>0&&distance(m)<=hero().reach+(skill===2?30:0));
+    if(!party||swapping||!shade.hidden)return;
+    const h=hero(),s=skill?skillsOf(h)[skill-1]:null;
+    if(skill===4)return panel('Навыки · '+label(h.cls),'Очки таланта · '+h.talent+skillsPanel(h));
+    if(attackBusy||offline||h.dead)return;
+    if(s&&h.level<s.unlock)return note(s.ru+' · с уровня '+s.unlock);
+    if(h.ready[skill]>serverNow()||party.next>serverNow())return;
+    const reach=h.ranges[skill];
+    const valid=reach?game.mobs.filter(m=>m.hp>0&&distance(m)<=reach):[];
     const score=m=>aim?Math.hypot(m.x-aim.x,m.y-aim.y):distance(m);
     const target=valid.sort((a,b)=>score(a)-score(b))[0];
-    if(!target){if(!(held||keys.attack)||skill)note(msg.range);return;}
-    face=target.x>=party.x?1:-1;
+    if(reach&&!target){if(!(held||keys.attack)||skill)note(msg.range);return;}
+    if(target)face=target.x>=actor.x?1:-1;
     const tag=generation;
-    attackBusy=true;swing=performance.now();actor.target=target;actor.special=skill;
-    send('hit',{mob:target.id,skill}).then(r=>{
+    attackBusy=true;swing=performance.now();
+    actor.target={id:s?.id||'basic',x:target?.x??actor.x,y:target?.y??actor.y};
+    if(s)note(s.ru);
+    send('hit',target?{mob:target.id,skill}:{skill}).then(r=>{
       if(tag!==generation)return;
       attackBusy=false;
-      if(r?.damage){hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
+      if(!r||h.cls!==hero().cls)return;
+      actor.target=r.party.cast;
+      if(target&&r.damage){hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
     });
   }
   function draw(t=performance.now()){
@@ -490,9 +607,10 @@
         g.fillText(String(energyCost),left+base+16,y);
       }
     };
-    function person(cls,x,y,state,flip=false,anim=0,white=false,outfit='steel'){
-      x=Math.round(x);y=Math.round(y);const f=art.hero(cls,state,time,anim,outfit);
+    function person(cls,x,y,state,flip=false,anim=0,white=false,outfit='steel',back=false){
+      x=Math.round(x);y=Math.round(y);const f=art.hero(cls,state,time,anim,outfit,back?-1:1);
       q.fillStyle='#10101b88';q.fillRect(x-9,y-2,18,4);
+      if(f.leftHanded)flip=!flip;
       q.drawImage(white?(flip?f.whiteF:f.white):(flip?f.flip:f.c),x-(state==='dead'?17:32),y-(state==='dead'?14:54));
     }
     for(const {x,y,name:k,label} of land.places){
@@ -535,24 +653,19 @@
       const pos=land.sample(a,dt,now);
       if(pos.x<camX-35||pos.x>camX+W+35||pos.y<camY-25||pos.y>camY+H+45)continue;
       const since=now-a.attack,run=now-a.at<.4&&(a.vx||a.vy);
-      person(a.cls,pos.x,pos.y,a.dead?'dead':since<.36?'attack':run?'run':'idle',a.face<0,since,false,kit(a,a.second));
+      effects(a,pos.x,pos.y,now);
+      person(a.cls,pos.x,pos.y,a.dead?'dead':since<.36?'attack':run?'run':'idle',a.face<0,since,false,kit(a,a.second),run&&a.vy<-.35&&!(since<.36));
+      if(a.cast&&since<.36)castFx(a.cls,a.cast,pos.x,pos.y,since);
       text(pos.x,pos.y-32,a.until>now?a.bubble:a.name,'#9bdefb');
     }
-    const a=party.heroes[1-party.active],x=Math.round(actor.x),y=Math.round(actor.y);
-    if(a)person(a.cls,x-21*face,y+8,a.dead?'dead':walk?'run':'idle',face<0,0,false,kit(a,!party.active));
+    const x=Math.round(actor.x),y=Math.round(actor.y);
+    effects(party,x,y,now);
     const hit=(t-swing)/1000,attacking=actor.target&&hit<.36;
-    person(hero().cls,x,y,hero().dead?'dead':attacking?'attack':walk?'run':'idle',face<0,hit,t-hurt<90,kit(hero(),party.active));
+    person(hero().cls,x,y,hero().dead?'dead':attacking?'attack':walk?'run':'idle',face<0,hit,t-hurt<90,kit(hero(),party.active),walk&&vy<-.35&&!attacking);
     if(flash&&t-flash<400){
       q.fillStyle='#aafbe6';for(let i=0;i<10;i++)q.fillRect(x+((i*13)%26)-12,y-Math.floor((t-flash)/12+i),2,3);
     }
-    if(attacking){
-      const b=actor.target;
-      for(let i=0;i<8;i++){
-        const d=Math.min(1,hit*4+i/20);
-        q.fillStyle=actor.special?'#87ffe6':'#ffce73';
-        q.fillRect(Math.round(x+(b.x-x)*d),Math.round(y-12+(b.y-y)*d),2,actor.special?4:2);
-      }
-    }
+    if(attacking)castFx(hero().cls,actor.target,x,y,hit);
     if(actor.victim&&t-hitTime<520){
       const b=actor.victim;
       text(b.x,b.y-25-Math.floor((t-hitTime)*.039),'−'+actor.hit);
@@ -561,9 +674,10 @@
     if(hero().dead)text(x,y-20,'Возвращение · '+Math.max(0,Math.ceil(hero().dead-now)));
     q.restore();
     id('owSpells').querySelectorAll('button').forEach((b,i)=>{
-      const left=hero().ready[i]-now,txt=left>0?Math.ceil(left)+' с':technique(i);
-      if(b.textContent!==txt)b.textContent=txt;
-      b.style.opacity=left>0||hero().dead?'.55':'1';
+      const left=i===4?0:hero().ready[i]-now,span=b.lastElementChild;
+      const txt=left>0?Math.ceil(left)+' с':b.dataset.label;
+      if(span.textContent!==txt)span.textContent=txt;
+      b.classList.toggle('cooling',left>0||!!hero().dead);
     });
   }
   function control(e){
@@ -595,7 +709,7 @@
     root.innerHTML=`<div id="owLoading" role="status" hidden>Открываем ворота…</div>
       <div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
       <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMap" data-do="map" aria-label="Карта"></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
-      <div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${titles.map((v,i)=>btn('attack',v,i)).join('')}</div>
+      <div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${Array.from({length:5},(_,i)=>btn('attack','',i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
       <div id="owShade" hidden><div class="paper" role="dialog"></div></div><div id="owNote" hidden></div>`;
     document.documentElement.appendChild(root);shade=id('owShade');paper=shade.firstElementChild;

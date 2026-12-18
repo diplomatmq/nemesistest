@@ -19,199 +19,196 @@ function stamp(x,y,rows){
 }
 // Small silhouettes match the Tower rigs. Each maker has a distinctive skyline,
 // a material (verdigris, hot iron, amethyst), a moving tool and a blink frame.
-const mantle=[
-  `......kkggkk
-   ....kkgeweeekk
-   ...kggggeveevvk
-   ..kgeevveevvuvvk
-   .kgeevvvyvvuuuvk
-   .kevvukkakkkuuvvk
-   kevvkyyylyyyykvvk
-   kuvkytkwggkbtakuk
-   kuvkkkbgegkbkkkvk
-   kukddkkbbkkdddkuk`,
-  `..kk..........kk
-   .kiik..kkkk..kiik
-   .kmmkkkiiiikkksmk
-   .kskismmimmjsikjk
-   .kkmmijjsjjmimkk
-   .kmmsssjojsjssmk
-   kiiyyytyyytyyyiik
-   kmmtbbkryrkbbtmmk
-   ksjkkdkrrrkdkksjk
-   kjnkddkkkkkddknjk`,
-  `........kkk
-   ....kkkkkyak
-   ...kqqhhhqkk
-   ..kqhppppphqkk
-   .kqhhppppppphqk
-   kqhqhhhyhyhhphhk
-   khhppkywgykpphhk
-   khpkakyggykakphk
-   kpkhdkkbbkkdhkpk
-   kkhhkdkkkkdkhhkk`
-];
-const robe=[
- `....kggggeek
-   ..kkyevvevykk
-   .kyatvvvvvtayk
-   kevybkyyykbyvek
-   kevuyklglkyuvek
-   kuvukkygykkuvuk
-   kkvvkdbbbdkvvkk
-   .kvvyaayaatvuk
-   .kuvyveyevytuk
-   kevuyveyevytuvk
-   kyabbttatttbayk
-   .kkkkkkkkkkkkk`,
- `..kkmmiiimmkk
-   .kmmsjjjjjssmk
-   kiijbybcbbyjmik
-   ksskrbyyybrkssk
-   kjjkrbkakbrkjjk
-   kkdkcbtatbckdkk
-   .krrkdddddkrrk
-   .kbbayyyayabbk
-   .krckbrrrbkcck
-   .kcckbtotbkcck
-   ..kkddbbbddkk
-   ....kkkkkkk`,
- `....kqqqqhk
-   ..kkahqqqhakkk
-   .kqhakpppkahqhk
-   khpakygwgykaphk
-   khpkhkygykhkphk
-   kppkyhkykhykppk
-   .kphkyyyykhhpk
-   .khpkkpgpkkphk
-   kqphyppepypahqk
-   khppakpgpkapphk
-   kyaaabbabbbaayk
-   .kkkkkkkkkkkkk`
-];
+// Each character has its own body, face, costume and prop. The feet stay planted.
 function creator(who,f){
   ox=f*32;oy=who*32;
-  const bob=f===1?1:0, tool=f===3?1:0;
-  stamp(9,26,`
-   .kccck..kccck
-   .kbbbk..kbbbk
-   kttbbk..kbbttk
-   kddcdk..kdccdk
-   kkkkkk..kkkkkk`);
-  stamp(6,15+bob,`
-    ....kkkkkkkkkkkk
-    .kkksssssssssssskkk
-    kmiimmmmmmmmmmmmmiik
-    kssjsssssssssssjsssk
-    kjjkkkddddddddkkkjjk
-    kddkkddddddddddkkddk
-    kbbkkddddddddddkkbbk
-    kyykkddddddddddkkyyk
-    kbbk............kbbk
-    .kk..............kk`);
-  stamp(9,16+bob,robe[who]);
-  stamp(8,9+bob,`
-   .kkkkkkkkkkkkkk
-   kmmkbdttttdbksmk
-   kjkbyaaaaayybkjk
-   kskatylyylaytkjk
-   ksktaayyyyaatkdk
-   .kdbtytyytytbdk
-   ..kdbbbbbbbbdk
-   ...kmmssssmmk
-   ....kkjjjjkk
-   ......kkkk`);
+  const bob=+(f===1),lift=+(f===3);
   if(who===0){
-    stamp(9,13+bob,`
-      .kmik....kimk
-      kimmmkkkkmmjik
-      kmmiiiddaimmjk
-      .kjmmmiimmmjk
-      ..ksjmmimjsjk
-      ...kjjmimjsk
-      ....kjmmjsk
-      .....kmjsk
-      ......ksk`);
-    stamp(11,10+bob,f===2?'kkk..kkk': 'kkk..kkk kgk..kgk kwk..kwk');
+    // Ivar. Swept-back silver hair, brass monocle, forked beard and sun dial.
+    stamp(7,22,`
+      .kuvvvvvvvvuk
+      .kuvevvvvvvuk
+      .kuvevvuuvvuk
+      kuvvevuaauvvik
+      kuvegvtyytvvek
+      kayyyyyttyyyak
+      .kkkkk..kkkkk
+      .kcbck..kcbcck
+      .kkkkk..kkkkkk`);
+    stamp(4,13+bob,`
+      ....kkk....kkk
+      ..kkayakkkkayakkk
+      .kyevvvyyyyvvveyak
+      .kavgevvaavvvevvak
+      kueevvukaykuuvvvek
+      kuevvvukalkuvkvevuk
+      kuvvikuvkayvukkuvak
+      kyaaakuvvkvvuk.kyyk
+      .kffbkuevavvuk.kffbk
+      .kfobkuevavvuk.kobk
+      ..kk.kuvvavvuk..kk`);
+    stamp(6,2+bob,`
+      ......kkk..kk
+      ...kkkiwikklik
+      .kkiwwwwiwiik
+      kiwwwwiiwiwiik
+      .kiijjffffiiik
+      .kijffffffofik
+      kijiwwfooyayak
+      .kifkkffkaigak
+      .kifkkffkagwak
+      .kjioofbbkakk
+      ..kiwwwiiwiik
+      ..kiwijkjiwik
+      ...kiwwiwiik
+      ...kjiiwikk
+      ....kiwiki
+      .....kiik
+      .....kjk`);
+    if(f===2)stamp(10,9,'ff');
+    stamp(24,11,`
+      kak kak ktk ktk kak kak ktk ktk kak kak ktk ktk kak kak ktk ktk kak kak ktk`);
+    stamp(20,1+lift,`
+      .....y
+      ....kyk
+      ..kkylakk
+      .kaykekyak
+      .kykgegkak
+      kayegwgeyak
+      .kakgegkyk
+      .kaykekyak
+      ..kkayakk
+      ....kyk
+      ....ktk`);
+    stamp(22,20+bob,'kfffbk kfoobk .kkkk');
+    if(lift)stamp(3,8,'.g. gwg .g.');
   }else if(who===1){
-    stamp(9,13+bob,`
-      .krroo..oorrk
-      krrottyyttorrk
-      krottorrrottok
-      kctrrcbbcrrotk
-      .kcrroooorcck
-      ..kcrrorrcck
-      ...kbcrocbk
-      ....kbyyyk
-      .....kkkk`);
-    stamp(11,10+bob,f===2?'kkk...kkk':'kkk...kkk kwk...kwk kkk...kkk');
+    // Miron. Square jaw, copper beard, bare forearms, leather apron, riveted maul.
+    stamp(4,23,`
+      ..kbbttbbbcccbttbbk
+      ..kbbbtbbbbbbtbbcbk
+      ..kccccbbkkbbccccck
+      ..knnnnck..kcnnnnnk
+      .kkccccck..kcccccckk
+      .kbttbbck..kcbbttbbk
+      kcbbybbck..kcbbbybbck
+      kkkkkkkkk..kkkkkkkkkk`);
+    stamp(1,12+bob,`
+      ......kkk.......kkk
+      ...kkkfoakkkkkkkyaokkk
+      ..kfffooktbbbbbtkoofffk
+      .kffoofokybbbbbykofooffk
+      .kfoooobktyyyyyykboofofk
+      kboobbckbtbbbbbtbkcboobk
+      kaayyakbbbtbbbbbbbkyaayak
+      kjsssmkbbbbyabbbbbkmsssjk
+      ksnnsjkbbbyyyabbbbkjsnnsk
+      kboofbkcccayyyaccckboofbk
+      .kboobkyyyyyyyyyyykboobk
+      ..kkk.kbbbkllkbbbk.kkk
+      ......kbbbkaykbbbk`);
+    stamp(5,3+bob,`
+      ....kkk..kk.k
+      ...ktoakkoakoa
+      ..ktoyoytoooak
+      .kbotttttoottbk
+      .kbbofffffffobk
+      .kborrrffrrrobk
+      kfbfoffvofffofbk
+      koofkkfoofkkfook
+      .kboffoffoffobk
+      .krttoobboottbk
+      .krotayttaytork
+      ..krttkkkttbrk
+      ..krotototobck
+      ...krotatatbk
+      ....krooytbk
+      .....krrrbk
+      ......kyak
+      ......kkk`);
+    if(f===2)stamp(9,10,'ff....ff');
+    stamp(24,11-lift,'kack kack ktck ktck ktck kack ktck ktck kack ktck ktck ktck ktck ktck ktck kack kack kkkk');
+    stamp(20,5-lift,`
+      .kkkkkkkkkk
+      kmikmmmmkik
+      kjmknjjnkmk
+      kjjkayyakjk
+      knnknttnknk
+      kddkddddkdk
+      .kkkaaaakk`);
+    stamp(22,19+bob,'kbbfffbk kboooobk .kbbbbk ..kkkk');
+    if(lift)stamp(21,1,'..o....y. y.....o.. ..a.....y');
   }else{
-    stamp(8,11+bob,'kqhk khqk kqhk khpk kqhk khpk kyak .kk');
-    stamp(21,11+bob,'khqk kqhk khqk kphk khqk kphk kyak .kk');
-    stamp(11,10+bob,f===2?'kkk...kkk':'kkk...kkk kwk...kwk khk...khk');
-    stamp(14,14+bob,'bxxb .bb.');
-    stamp(19,5+bob,'...kk ..kigk .kigk kgek kkk');
+    // Lyra. High plum ponytail, pointed ears, doublet, open folio and quill.
+    stamp(4,21,`
+      ..kphhhhpppppppppk
+      .kphqhhpppppphphhk
+      kphhhppkyyyykpphhpk
+      khhppkkknnnnkkkpphk
+      kppkk.kcbbckbbk.kkk
+      kk....kcbckkcbk
+      ......kayakkyak
+      .....kccbbkkcbck
+      ....kccbbckkcbbck
+      ....kkkkkk.kkkkkk`);
+    stamp(3,12+bob,`
+      .....kkk....kkk
+      ...kkihqkkkkqhikk
+      ..kipphhhkkhhhpik
+      .kiwipphkaykhppwik
+      .kmikphhkykhhpkimk
+      .kijjkhhpyphhkjjik
+      .kkyakphhyhhpkaykk
+      ..kfokpppypppkofk
+      ..kfbkayyyyyakbfk
+      ...kkkppphpppkkk
+      ....kphhqhqhhpk`);
+    stamp(1,1+bob,`
+      ....kkk
+      ..kkqqhkk
+      .kqhhhhhpk
+      kqhhpppppakkkkkk
+      khpphkkyahhqqhhhkk
+      khppkkkphhqqqhqhhhk
+      kphpk.khhqqhphhhqhk
+      kppk.khhhqhpofpphhk
+      kphk.khhhpfffffohpk
+      kppk.kphoffffoffopk.k
+      kphkfkphffkkffkkofkfk
+      .kphkfohffvgffvgfook
+      .kppkkbhoxffoffxobk
+      .khhkkkboffccffobk
+      .kphk..kkbofffobk
+      kppk.....kkbbbkk
+      khk
+      kk`);
+    if(f===2)stamp(11,12+bob,'ff..ff');
+    stamp(22,7-lift,`
+      ......kkk
+      .....kgwk
+      ....kgwik
+      ...kgwwik
+      ...kewikk
+      ..kgwik
+      ..kwik
+      .kekk
+      .kak
+      ktk
+      kk`);
+    stamp(7,17+bob,`
+      kk.............kk
+      kawikk.....kkiwak
+      .kiwwwikkkiwwwik
+      .kaiijwikwijjiak
+      .kriwwwikiwwwirk
+      ..kajjiikiiijak
+      ..krayyykyyyark
+      ...krrrayarrrk
+      ....kkkkykkkk`);
+    stamp(5,19+bob,'kfffk kfoobk .kbbk');
+    stamp(22,18+bob-lift,'kfffk kfoobk kbbbk');
+    if(lift)stamp(26,3,'.y. ywy .y.');
   }
-  stamp(8,1+bob,mantle[who]);
-  if(who===0){
-    stamp(0,8-tool,`
-     ...k
-     ..kgk
-     .kgegk
-     .kwevk
-     k.kvk.k
-     kykekyk
-     .kayak
-     ..kbk
-     ..ktk
-     ..kbk
-     ..ktk
-     ..kbk
-     ..ktk
-     ..kbk
-     ..ktk
-     ..kbk
-     ..ktk
-     ..kbk
-     ..ktk
-     ..kbk
-     ..kyk
-     ...k`);
-    if(f===3)stamp(0,6,'g..w..g');
-  }else if(who===1){
-    stamp(0,14-2*tool,`
-     .kkkkkkkk
-     kiimimmimk
-     kwmjjjjmmk
-     kmjbyybjjk
-     kjjbaabjjk
-     .kkkkkkkk
-     ...ktk
-     ...kbk
-     ...ktk
-     ...kbk
-     ...ktk
-     ...kbk
-     ...kkk`);
-    if(tool)stamp(1,8,'..y .yly ..y..o');
-  }else{
-    stamp(0,14-tool,`
-     .kkkkkk
-     kywwwwyk
-     kbyyyybk
-     .klllyk
-     .kybbak
-     .klyyyk
-     .kbbayk
-     .klyyyk
-     .kyyyak
-     kywwwwyk
-     kbyyyybk
-     .kkkkkk`);
-    stamp(24,7+tool,'....k ...kgk ..kegk .kgevk .kevk .kvk .kk k');
-  }
-  stamp(2,21-tool,'..kkk .kttbk kbbcck .kkkk');
-  stamp(23,21+bob,'kkkk kttbk kbbck .kkk');
 }
 for(let i=0;i<3;i++)for(let f=0;f<4;f++)creator(i,f);
 const icons=[

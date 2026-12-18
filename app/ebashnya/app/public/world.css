@@ -126,3 +126,15 @@
 #ow .pad:after{inset:44px 12px}
 #ow .pad i{z-index:1}
 #ow .spells button{box-shadow:inset 0 0 0 3px #160f22,inset 0 -6px #160f22}
+
+#ow .spells button>*{pointer-events:none}
+#ow .spells img{display:block;margin:auto;width:24px;height:24px}
+#ow .spells span{display:block;font:10px/13px var(--f-ui);color:#fff3ce}
+#ow .spells button:first-child span{font-size:12px}
+#ow .spells button:last-child{border-color:#9784bc}
+#ow .spells button:last-child img{width:20px;height:20px}
+#ow .spells button[data-key]::after{position:absolute;right:2px;bottom:2px;background:#1a1125;padding:0 2px}
+#ow .spells button[data-key]:last-child::after{bottom:auto;top:2px}
+#ow .spells .locked img,#ow .spells .cooling img{opacity:.35}
+#ow .spells .locked span,#ow .spells .cooling span{position:absolute;inset:0;display:grid;place-items:center}
+#ow .paper .owSkill img{width:24px;height:24px}

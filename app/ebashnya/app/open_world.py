@@ -286,7 +286,18 @@ def run(server, user, b, cfg):
     check(cmd in allowed and b.keys() <= set(allowed[cmd]+["cmd","sid","token","seq"]))
     wallet = Wallet(db, cfg, uid, now)
     passport = db.execute("SELECT introduced FROM ow_passport WHERE uid=?", (uid,)).fetchone()
+    sv = None
+    if cfg.world and not passport and cmd in ("status", "enter"):
+        # A cloud save can arrive after the initial backfill. Only trust the stored save.
+        sv = server._save_of(uid)
+        if sv and qualified(sv):
+            unlock(db, uid, sv, now)
+            passport = db.execute("SELECT introduced FROM ow_passport WHERE uid=?", (uid,)).fetchone()
     out = dict(ok=True, world=cfg.world, unlocked=bool(passport), intro=bool(passport and not passport[0]), now=now)
+    if cfg.world and not passport and cmd in ("status", "enter"):
+        out["cleared"] = server.as_int((sv or {}).get("maxCleared"))
+        if cmd == "enter":
+            return dict(ok=False, reason="locked", cleared=out["cleared"])
     if cmd in ("buy", "refill", "convert"):
         wallet.transaction(b)
     if cmd in ("status", "shop", "buy", "refill", "convert"):
@@ -297,7 +308,7 @@ def run(server, user, b, cfg):
     row = db.execute("SELECT state FROM ow_party WHERE uid=?", (uid,)).fetchone()
     p = json.loads(row[0]) if row else None
     if cmd == "enter":
-        sv = server._save_of(uid)
+        sv = sv or server._save_of(uid)
         check(sv and sv["cls"] in CLASSES, "save")
         if not p:
             p = initial(sv, now)

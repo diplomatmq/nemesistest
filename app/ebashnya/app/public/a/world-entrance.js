@@ -310,10 +310,10 @@ window.worldEntrance = (() => {
       raf=requestAnimationFrame(frame);
     });
   }
-  play.preview=(canvas,art,cls)=>{
+  play.preview=(canvas,art,cls,banner=false)=>{
     const unit=EmberPixels.unit();
-    canvas.width=Math.max(1,Math.floor((canvas.parentElement.clientWidth-38)/unit));
-    canvas.height=100;
+    canvas.width=banner?Math.ceil(canvas.parentElement.clientWidth/unit):Math.max(1,Math.floor((canvas.parentElement.clientWidth-38)/unit));
+    canvas.height=banner?Math.max(1,Math.ceil((canvas.parentElement.clientHeight-42)/unit)):100;
     canvas.style.width=canvas.width*unit+'px';
     const q=canvas.getContext('2d');q.imageSmoothingEnabled=false;
     paint(q,landscape(canvas.width,canvas.height,art),art,cls,2.52,0,0);

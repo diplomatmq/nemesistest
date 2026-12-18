@@ -104,9 +104,18 @@ class Integration(unittest.TestCase):
         for floor in (0,49):
             c=Client(222+floor,floor)
             self.assertFalse(c.run("status")["unlocked"])
-            self.assertFalse(c.run("enter")["ok"])
+            self.assertEqual(c.run("enter"), dict(ok=False, reason="locked", cleared=floor))
             self.assertFalse(c.run("create",cls="knight")["ok"])
             self.assertFalse(s.submit_score(c.user,dict(room=50,wins=50,bosses=1))[1]["ok"])
+
+    def test_restore_access_from_accepted_save(self):
+        for uid, cmd in ((201, "status"), (202, "enter")):
+            c = Client(uid, 64)
+            s.db.execute("DELETE FROM ow_passport WHERE uid=?", (uid,))
+            s.db.commit()
+            self.assertTrue(c.run(cmd)["intro"])
+            self.assertTrue(c.run("enter")["ok"])
+            self.assertFalse(c.run("status")["intro"])
 
     def test_unlock_accepted_save(self):
         c=Client(222,49)

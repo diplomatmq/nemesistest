@@ -4,7 +4,29 @@
 #owDock button{flex:1;padding:5px 1px;font-size:12px}
 #owDock #owPower,#ow #owGauge{color:#82ebca;background:linear-gradient(to right,#164a42 var(--pc),#211b30 var(--pc));border-color:#437665}
 #owDock #owEntry{color:#ffd47d;border-color:#94603b}
-#ow{--t:max(9px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px));--b:max(12px,env(safe-area-inset-bottom));position:fixed;inset:0;z-index:200000;touch-action:none;user-select:none;color:#f8e6ca;font:15px/1.45 var(--f-ui);overflow:hidden;--unit:2px;isolation:isolate}
+#owVista{display:none}
+@media(min-width:940px) and (min-height:620px){
+  html.desktop-game #v-tower{
+    display:grid;grid-template-columns:minmax(0,1fr) clamp(400px,38vw,720px);
+    grid-template-rows:auto auto auto minmax(0,1fr) auto auto;gap:12px 20px
+  }
+  #v-tower #stage{grid-area:1/1/-1/2;min-width:0}
+  #v-tower .roombar{grid-area:1/2}
+  #v-tower #notice{grid-area:2/2}
+  #v-tower #rinfo{grid-area:3/2;min-height:32px}
+  #v-tower #owDock{grid-area:4/2;padding:0;flex-direction:column;min-height:0}
+  #owDock #owPower{flex:0 0 36px}
+  #owDock #owEntry{position:relative;overflow:hidden;min-height:40px;padding:0;background:#312036}
+  #owEntry:before{display:none!important}
+  #owEntry span{display:block;position:absolute;inset:auto 0 0;background:#372435;border-top:2px solid #94603b;line-height:40px;font-size:16px}
+  #owEntry:hover span{background:#523043;color:#ffebaf}
+  #owVista{display:block;position:absolute;left:0;top:0;pointer-events:none}
+  #v-tower .clog{grid-area:5/2}
+  #v-tower .actions{grid-area:6/2}
+  #v-tower .actions .farm{width:64px}
+  #v-tower .actions .fl{font-size:clamp(15px,1.3vw,22px)}
+}
+#ow{--t:max(9px,var(--fs-top,0px),env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px));--b:max(12px,var(--fs-bottom,0px),env(safe-area-inset-bottom));position:fixed;inset:0;z-index:200000;touch-action:none;user-select:none;color:#f8e6ca;font:15px/1.45 var(--f-ui);overflow:hidden;--unit:2px;isolation:isolate}
 #ow *{box-sizing:border-box}
 #ow button:active{transform:translateY(2px)}
 #ow button:disabled{opacity:.55;cursor:default}
@@ -15,7 +37,7 @@
 #owLoading{display:grid;place-items:center;background:#100b19dc}
 #owEntrance canvas{display:block;width:100%;height:100%;touch-action:none}
 #owEntrance div{position:absolute;bottom:calc(var(--b) + 10px);width:100%;text-align:center;pointer-events:none;font-size:13px;text-shadow:0 2px #100810}
-#ow #owEntrance button{position:absolute;right:14px;top:calc(var(--t) + var(--tg-safe-area-inset-top,0px));background:#191121d9;border:1px solid #ffc889ab;min-height:42px;padding:8px 14px}
+#ow #owEntrance button{position:absolute;right:14px;top:var(--t);background:#191121d9;border:1px solid #ffc889ab;min-height:42px;padding:8px 14px}
 #owEntrance button:focus:not(:focus-visible){outline:none}
 #owEntrance:after{content:"";position:absolute;bottom:0;left:0;width:100%;height:3px;background:#ffca75;transform:scaleX(var(--progress,0));transform-origin:left}
 @media(prefers-reduced-motion:no-preference){

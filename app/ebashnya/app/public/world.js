@@ -29,7 +29,7 @@
   function technique(i){return ({ward:1,spirit:4,shot:2,blade:1})[hero().style]===i?styles[hero().style][0]:titles[i];}
   let art,root,scene,q,letters,shade,paper,land,game,party,map,power,powerTime=0,stamp=0,seq=0;
   let queue=Promise.resolve(),generation=0,drawId=0,timer=0,noticeTimer,announced=false,entering=false;
-  let wasFullscreen=false, offline=false;
+  let offline=false;
   let stick=null, keys={},dx=0,dy=0,held=false,camX=0,camY=0,zoom=2,actor={},swing=0,hurt=0,flash=0,face=1,aim=null;
   const hero=()=>party.heroes[party.active];
   const distance=m=>Math.hypot(m.x-party.x,m.y-party.y);
@@ -88,8 +88,10 @@
       if(!r.ok){note(msg[r.reason]||'Операция недоступна');return;}
       if(cmd==='status'){
         id('owDock').hidden=!r.world&&!r.energy;
-        id('owEntry').hidden=!r.world;
-        id('owEntry').textContent='Открытый мир'+(r.unlocked?'':' · 50');
+        for(const entry of [id('owEntry'),id('owPathEntry')]){
+          entry.hidden=!r.world;
+          (entry.querySelector('span')||entry).textContent='Открытый мир'+(r.unlocked?'':' · 50-й этаж');
+        }
         ui.energy(r.energy);
         if(r.world&&r.intro&&!announced){
           const show=()=>{if(ui.active||announced)return;if(!art.ready()||!root.hidden)return setTimeout(show,1500);
@@ -144,32 +146,47 @@
     });
     return queue;
   }
-  function fullscreen(){
-    const tg=window.Telegram?.WebApp;
-    if(tg?.initData){
-      try{tg.expand();if(tg.isVersionAtLeast?.('8.0')&&tg.requestFullscreen&&!tg.isFullscreen)tg.requestFullscreen();}catch{}
-      return;
-    }
-    document.documentElement.requestFullscreen?.().catch(()=>note('Полный экран недоступен'));
+  function fullscreen(){EmberFS.set(true,note);}
+  function retry(message){
+    panel('Открытый мир','<p>'+escape(message)+'</p>'+btn('enter','Повторить','',true)+btn('close','Назад'));
+  }
+  function busyPanel(){
+    const auto=art.auto();
+    panel('Башня',auto?'<p>Для выхода в мир останови автофарм.</p>'+btn('stopAuto','Остановить автофарм','',true):
+      '<p>Заверши текущий бой или забери награду в Башне.</p>'+btn('tower','В Башню','',true));
   }
   ui.enter=async()=>{
     if(entering||ui.active)return;
-    if(!art.ready())return art.notify('Заверши бой и останови автофарм');
-    entering=true;close();root.hidden=false;id('owLoading').hidden=false;
+    EmberFS.retry();
+    if(!art.ready())return busyPanel();
+    entering=ui.pending=true;close();root.hidden=false;id('owLoading').hidden=false;
     try{
-      if(!(await art.flush())||!art.ready())return;
+      if(!(await art.flush()))return retry('Не удалось синхронизировать героя с сервером. Проверь соединение и повтори вход.');
+      if(!art.ready())return busyPanel();
       const r=await EmberNet.world({cmd:'enter'});
-      if(!r.ok)return art.notify(msg[r.reason]||'Мир недоступен');
-      offline=false;wasFullscreen=!!(document.fullscreenElement||window.Telegram?.WebApp?.isFullscreen);
-      generation++;ui.active=true;seq=0;
-      apply(r);art.nav();fullscreen();
+      if(!r.ok){
+        if(r.reason==='locked'){
+          const hint=r.cleared>=50?'Сервер пока не подтвердил победу над боссом 50-го этажа.':
+            'Победи босса на 50-м этаже Башни.'+(Number.isInteger(r.cleared)?' Пройдено этажей — '+r.cleared+' из 50.':'');
+          return panel('Ворота закрыты','<p>'+hint+'</p>'+btn('tower','В Башню','',true)+btn('enter','Проверить снова'));
+        }
+        return retry(msg[r.reason]||'Сервер не разрешил вход.');
+      }
+      offline=false;generation++;ui.active=true;seq=0;announced=true;
+      apply(r);art.nav();
       id('owLoading').hidden=true;
       await window.worldEntrance?.(root,art,hero().cls);
       if(!ui.active)return;
       id('owStage').hidden=false;draw();tick();
       if(party.heroes.length===1)choose();
-    }catch(e){console.error(e);leave();art.notify('Не удалось открыть мир');}
-    finally{entering=false;id('owLoading').hidden=true;if(!ui.active)root.hidden=true;}
+    }catch(e){
+      if(ui.active)leave();
+      const reason={401:'Войди в игру заново через Telegram.',423:'Доступ временно закрыт.',429:'Слишком много запросов. Подожди несколько секунд.'};
+      retry(reason[e.message]||'Не удалось открыть мир. Проверь соединение и повтори вход.');
+    }finally{
+      entering=ui.pending=false;id('owLoading').hidden=true;
+      root.hidden=!ui.active&&shade.hidden;
+    }
   };
   ui.back=()=>{
     if(entering){id('owEntrance')?.skip();return true;}
@@ -181,10 +198,6 @@
     if(ui.active&&party)EmberNet.world({cmd:'leave',token:party.token,seq:++seq}).catch(()=>{});
     stop();generation++;ui.active=false;party=game=land=null;
     clearTimeout(timer);cancelAnimationFrame(drawId);close();id('owStage').hidden=true;
-    if(!wasFullscreen){
-      if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-      try{if(window.Telegram?.WebApp?.isFullscreen)window.Telegram.WebApp.exitFullscreen?.();}catch{}
-    }
     art.nav();ui.sync();
   }
   async function tick(){
@@ -261,7 +274,9 @@
   async function click(e){
     const button=e.target.closest('[data-do]');if(!button)return;
     const k=button.dataset.do,v=button.dataset.value;
-    const actions={close,enter:ui.enter,exit:leave,choose,bag:inventory,archive,projects,menu,fs:fullscreen,map:minimap,swap,use:()=>interact(),shop:ui.shop,
+    const actions={close,enter:ui.enter,exit:leave,
+      tower:()=>{close();art.tower();},stopAuto:()=>{art.stopAuto();ui.enter();},
+      choose,bag:inventory,archive,projects,menu,fs:fullscreen,map:minimap,swap,use:()=>interact(),shop:ui.shop,
       confirmUse:()=>{if(+v===closest().i)interact('yes');},period:()=>interact(v),
       say:()=>{send('say',{text:id('owSay').value});close();},
       select:()=>panel(label(v),picture(v)+escape(art.classes[v].role)+'<br>'+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
@@ -397,9 +412,14 @@
       <div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${titles.map((v,i)=>btn('attack',v,i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
       <div id="owShade" hidden><div class="paper" role="dialog"></div></div><div id="owNote" hidden></div>`;
-    // Keep the viewport independent of the transformed Tower column on desktop.
     document.documentElement.appendChild(root);shade=id('owShade');paper=shade.firstElementChild;
     letters=id('owLabels').getContext('2d');scene=id('owScene');q=scene.getContext('2d');q.imageSmoothingEnabled=false;
+    id('owPathEntry').hidden=!window.OW_FLAGS.world;
+    const vista=id('owVista');
+    new ResizeObserver(()=>{
+      if(vista.clientWidth&&art.current())worldEntrance.preview(vista,art,art.current(),true);
+    }).observe(id('owEntry'));
+    id('owPathEntry').onclick=e=>{e.stopPropagation();ui.enter();};
     id('owEntry').onclick=ui.enter;id('owPower').onclick=ui.shop;root.onclick=click;
     document.addEventListener('keydown',control,true);
     window.addEventListener('keyup',e=>delete keys[e.code]);

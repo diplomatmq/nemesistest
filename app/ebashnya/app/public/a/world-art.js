@@ -1,13 +1,11 @@
 // One logical pixel occupies an integer number of device pixels in both modes.
-// The Tower's desktop column is transformed, while the world fills the viewport.
 window.EmberPixels = (() => {
   const dpr=()=>window.devicePixelRatio||1;
-  const fit=(maxScale,layout=1)=>Math.max(1,Math.floor(maxScale*layout*dpr()+1e-5))/(layout*dpr());
+  const fit=maxScale=>Math.max(1,Math.floor(maxScale*dpr()+1e-5))/dpr();
   let room;
   function tower(maxScale){
-    const layout=window.__deskK||1;
-    const scale=fit(maxScale,layout);
-    room={w:innerWidth,h:innerHeight,dpr:dpr(),unit:scale*layout};
+    const scale=fit(maxScale);
+    room={w:innerWidth,h:innerHeight,dpr:dpr(),unit:scale};
     return scale;
   }
   function unit(){
@@ -15,7 +13,7 @@ window.EmberPixels = (() => {
       ?room.unit:fit(Math.min(6,innerWidth/164,innerHeight/300));
   }
   function viewport(canvas,container=null){
-    const zoom=unit()/(container?(window.__deskK||1):1);
+    const zoom=unit();
     const w=Math.ceil((container?.clientWidth||innerWidth)/zoom),h=Math.ceil((container?.clientHeight||innerHeight)/zoom);
     if(canvas.width!==w||canvas.height!==h||canvas.dataset.pixel!==String(zoom)){
       canvas.width=w;canvas.height=h;
@@ -40,7 +38,7 @@ window.EmberPixels = (() => {
       const video=document.getElementById('tvid'),poster=document.getElementById('tpost');
       const src=video?.videoWidth&&video.readyState>=2?video:poster;
       if(src&&(src.videoWidth||src.naturalWidth)){
-        const key=[canvas.parentElement.clientWidth,canvas.parentElement.clientHeight,unit(),window.__deskK].join('/');
+        const key=[canvas.parentElement.clientWidth,canvas.parentElement.clientHeight,unit()].join('/');
         if(previous!==key||time!==src.currentTime){
           viewport(canvas,canvas.parentElement);
           const w=canvas.width,h=canvas.height,g=canvas.getContext('2d');

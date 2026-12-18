@@ -9,7 +9,7 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
 (async()=>{
   const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',headless:true});
   const desktop=!!process.env.OW_DESKTOP;
-  const page=await browser.newPage({viewport:desktop?{width:1152,height:720}:{width:390,height:844},
+  const page=await browser.newPage({viewport:desktop?{width:470,height:737}:{width:390,height:844},
     hasTouch:!desktop,deviceScaleFactor:Number(process.env.OW_DPR||1)});
   const errors=[],external=[];
   page.on('popup',()=>external.push('popup'));
@@ -48,13 +48,32 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
   };
   try{
     await page.route('**/*',r=>r.request().resourceType()!=='media'&&r.request().url().startsWith('http://127.0.0.1:18763/')?r.continue():r.abort());
-    await page.addInitScript(({initData,user})=>{
-      window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:'android',isVersionAtLeast:v=>v==='6.1',ready(){},expand(){},onEvent(){},setHeaderColor(){},setBackgroundColor(){},
+    await page.addInitScript(({initData,user,desktop})=>{
+      const events={};
+      window.fsCalls=[];
+      window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:desktop?'tdesktop':'android',
+        isVersionAtLeast:v=>desktop?Number(v)<=8:v==='6.1',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},
+        onEvent(name,fn){(events[name]??=[]).push(fn);},
+        requestFullscreen(){
+          window.fsCalls.push('request');
+          this.isFullscreen=true;this.contentSafeAreaInset={top:40};
+          events.fullscreenChanged.forEach(f=>f());
+        },
+        exitFullscreen(){
+          window.fsCalls.push('exit');this.isFullscreen=false;
+          events.fullscreenChanged.forEach(f=>f());
+        },
         BackButton:{show(){},hide(){},onClick(fn){window.testBack=fn;}},
         openLink(){throw Error('External link');}}};
-    },{initData:String(params),user});
+    },{initData:String(params),user,desktop});
     await page.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#title.pixelTitle #tcv',{state:'visible',timeout:30000});
+    if(desktop){
+      assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
+      await page.setViewportSize({width:1366,height:768});
+      await page.waitForFunction(()=>document.querySelector('#app').offsetWidth>=1300);
+      assert.ok(await page.locator('.hud').first().evaluate(h=>h.getBoundingClientRect().top>=40));
+    }
     await grid('#tcv');await screenshot('ow-title');
     await page.locator('#ttap').click({timeout:24000,force:true});
     await click('[data-act="t-continue"]');
@@ -86,7 +105,25 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
         requestAnimationFrame(draw);
       });
     });
-    if(await page.isVisible('[data-do=enter]'))await action('enter');else await click('#owEntry');
+    if(desktop){
+      if(await page.isVisible('[data-do=enter]'))await action('close');
+      await screenshot('ow-wide');
+      await click('[data-tab=path]');
+      await screenshot('ow-path');
+      const gate=page.locator('#owPathEntry');
+      await page.route('**/api/world',r=>r.fulfill({status:503,body:'{}'}),{times:1});
+      await gate.hover();await page.mouse.down();
+      await page.locator('[data-pt=top]').evaluate(el=>el.click());
+      await page.mouse.up();
+      await page.getByText('Повторить',{exact:true}).waitFor();
+      await page.route('**/api/world',r=>r.fulfill({json:{ok:false,reason:'locked',cleared:49}}),{times:1});
+      await action('enter');
+      await page.getByText(/49 из 50/).waitFor();
+      await action('tower');
+      await page.waitForSelector('#owEntry',{state:'visible'});
+      await click('[data-tab=path]');
+      await gate.click();
+    }else if(await page.isVisible('[data-do=enter]'))await action('enter');else await click('#owEntry');
     const frame=async p=>page.waitForFunction(p=>Number(document.querySelector('#owEntrance')?.style.getPropertyValue('--progress'))>=p,p);
     await frame(.72);
     assert.equal(await grid('#owEntrance canvas'),pixels);
@@ -120,6 +157,17 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
       assert.equal(state.energy,null);
       await page.evaluate(()=>window.testBack());
       await page.waitForSelector('#ow',{state:'hidden'});
+      if(desktop){
+        assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
+        await click('#btnGear');
+        const toggle=page.locator('[data-act=fullscr]:visible');
+        await toggle.click();
+        assert.equal(await toggle.textContent(),'Выключен');
+        assert.equal(await page.evaluate(()=>localStorage.getItem('ember.fs')),'0');
+        await toggle.click();
+        assert.equal(await toggle.textContent(),'Включён');
+        assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request','exit','request']);
+      }
       assert.equal(page.url(),'http://127.0.0.1:18763/');
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);

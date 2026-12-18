@@ -48,6 +48,9 @@
     themeParams: theme, isExpanded: true, viewportHeight: innerHeight, viewportStableHeight: innerHeight,
     isVersionAtLeast: function(v){ return cmp(ver, v) >= 0; },
     ready: function(){ post('web_app_ready'); }, expand: function(){ post('web_app_expand'); }, close: function(){ post('web_app_close'); },
+    isFullscreen: h.tgWebAppFullscreen === '1',
+    requestFullscreen: function(){ post('web_app_request_fullscreen'); },
+    exitFullscreen: function(){ post('web_app_exit_fullscreen'); },
     setHeaderColor: function(c){ post('web_app_set_header_color', { color: c }); },
     setBackgroundColor: function(c){ post('web_app_set_background_color', { color: c }); },
     setBottomBarColor: function(c){ post('web_app_set_bottom_bar_color', { color: c }); },
@@ -72,7 +75,11 @@
     }
   };
   function receive(t, d) {
-    if (t === 'back_button_pressed') fire('backButtonClicked');
+    if (t === 'fullscreen_changed') { W.isFullscreen = !!(d && d.is_fullscreen); fire('fullscreenChanged'); }
+    else if (t === 'fullscreen_failed') fire('fullscreenFailed', d);
+    else if (t === 'safe_area_changed') { W.safeAreaInset = d; fire('safeAreaChanged'); }
+    else if (t === 'content_safe_area_changed') { W.contentSafeAreaInset = d; fire('contentSafeAreaChanged'); }
+    else if (t === 'back_button_pressed') fire('backButtonClicked');
     else if (t === 'prepared_message_sent' || t === 'prepared_message_failed') { var c = once.prepared_message; once.prepared_message = null; if (c) c(t === 'prepared_message_sent'); }
     else if (t === 'write_access_requested') { var c2 = once.write_access_requested; once.write_access_requested = null; if (c2) c2(d && d.status === 'allowed'); }
     else if (t === 'viewport_changed' && d) { W.viewportHeight = d.height; fire('viewportChanged', d); }
@@ -230,7 +237,9 @@ button:disabled{cursor:default}
 .px-gold{border-image-source:var(--fr-gold)}
 
 #app{max-width:480px;height:100%;margin:0 auto;display:flex;flex-direction:column;gap:6px;padding-block:6px}
-html.tg-fs #app{padding-top:calc(6px + var(--fs-top,0px))}html.tg-fs .tinner{padding-top:calc(var(--fs-top,0px) + 2vh)!important}html.tg-fs #toasts{top:calc(var(--fs-top,0px) + 56px)}
+html.desktop-game #app{width:100%;max-width:none}
+#pathContent{display:contents}
+html.tg-fs #app{padding-top:calc(6px + var(--fs-top,0px));padding-bottom:calc(6px + var(--fs-bottom,0px))}html.tg-fs .tinner{padding-top:calc(var(--fs-top,0px) + 2vh)!important}html.tg-fs #toasts{top:calc(var(--fs-top,0px) + 56px)}
 
 /* HUD */
 .hud{display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:6px}
@@ -993,7 +1002,7 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
         <div><div class="biome" id="biome">Заброшенная крепость</div><div class="roomno" id="roomTitle">Комната <b>1</b></div></div>
         <div class="chip" id="modeChip">Восхождение</div>
       </div>
-      <div id="owDock" hidden><button type="button" id="owEntry">Открытый мир</button><button type="button" id="owPower" hidden></button></div>
+      <div id="owDock" hidden><button type="button" id="owEntry"><canvas id="owVista" aria-hidden="true"></canvas><span>Открытый мир</span></button><button type="button" id="owPower" hidden></button></div>
       <div class="rinfo notice" id="notice" hidden></div>
       <div class="rinfo" id="rinfo"></div>
       <div class="stage" id="stage">
@@ -1018,7 +1027,10 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
     <section class="view" id="v-hero" hidden></section>
     <section class="view" id="v-fort" hidden></section>
     <section class="view" id="v-quest" hidden></section>
-    <section class="view" id="v-path" hidden></section>
+    <section class="view" id="v-path" hidden>
+      <button class="btn ember" type="button" id="owPathEntry" data-act="ow-enter" hidden>Открытый мир</button>
+      <div id="pathContent"></div>
+    </section>
   </main>
   <button class="grbar px" id="grBar" type="button" hidden></button>
 
@@ -3401,21 +3413,60 @@ window.EmberNet=(()=>{
 <script id="ember-fullscreen">
 /* Full screen in Telegram (Bot API 8.0+): the app takes the whole screen, Telegram's own buttons float on top,
    so the game moves down by the safe area (the notch) plus the content safe area (those buttons). */
-window.EmberFS=(()=>{const W=window.Telegram&&window.Telegram.WebApp,tg=W&&W.initData?W:null,WV=window.Telegram&&window.Telegram.WebView;
-  const at=v=>!!(tg&&tg.isVersionAtLeast&&tg.isVersionAtLeast(v));let isFs=false;
-  const post=(e,d)=>{try{if(WV&&WV.postEvent)WV.postEvent(e,false,d);}catch(x){}};
-  function apply(){const fs=tg&&(tg.isFullscreen!=null?tg.isFullscreen:isFs);let top='0px';
-    if(fs){const a=tg.safeAreaInset||{},b=tg.contentSafeAreaInset||{},t=(a.top||0)+(b.top||0);top=t>0?t+'px':'calc(env(safe-area-inset-top,0px) + 52px)';}
-    document.documentElement.style.setProperty('--fs-top',top);document.documentElement.classList.toggle('tg-fs',!!fs);}
-  if(tg){for(const e of ['fullscreenChanged','safeAreaChanged','contentSafeAreaChanged'])try{tg.onEvent(e,apply);}catch(x){}
-    try{tg.onEvent('fullscreenFailed',r=>{if(!window.__fsAsked)return;window.__fsAsked=0;const m=r&&r.error==='UNSUPPORTED'?'Полный экран не поддерживается на этом устройстве':'Полный экран не включился';try{window.__emberToast&&window.__emberToast(m);}catch(x){}});}catch(x){}
-    try{if(WV&&WV.onEvent){WV.onEvent('fullscreen_changed',(e,d)=>{isFs=!!(d&&d.is_fullscreen);apply();});}}catch(x){}}
-  return {
-    ok:()=>at('8.0'),
-    mobile:()=>!!tg&&/^(ios|android|android_x)$/.test(tg.platform||''),
-    set(on){if(!tg||!at('8.0'))return false;try{if(on){if(tg.requestFullscreen)tg.requestFullscreen();else post('web_app_request_fullscreen');}
-      else{if(tg.exitFullscreen)tg.exitFullscreen();else post('web_app_exit_fullscreen');}}catch(x){}setTimeout(apply,400);return true;},
-    apply};
+window.EmberFS=(()=>{
+  const W=window.Telegram?.WebApp,tg=W?.initData?W:null,html=document.documentElement;
+  const mobile=()=>!!tg&&/^(ios|android|android_x)$/.test(tg.platform);
+  const desktop=()=>!mobile()&&(/^(tdesktop|macos|weba|webk|web)$/.test(tg?.platform)||matchMedia('(pointer:fine)').matches);
+  const native=()=>!!tg?.isVersionAtLeast?.('8.0')&&!!tg.requestFullscreen;
+  const browser=()=>!!tg&&desktop()&&document.fullscreenEnabled&&!!html.requestFullscreen;
+  const active=()=>!!(tg?.isFullscreen||document.fullscreenElement);
+  let failed=false,auto=false,askedAt=0,report=null;
+  function apply(){
+    const fs=!!tg?.isFullscreen,a=tg?.safeAreaInset||{},b=tg?.contentSafeAreaInset||{};
+    const top=(a.top||0)+(b.top||0),bottom=(a.bottom||0)+(b.bottom||0);
+    html.style.setProperty('--fs-top',!fs?'0px':top?top+'px':'calc(env(safe-area-inset-top,0px) + 52px)');
+    html.style.setProperty('--fs-bottom',fs?bottom+'px':'0px');
+    html.classList.toggle('tg-fs',fs);
+    for(const el of document.querySelectorAll('[data-act=fullscr]'))el.textContent=active()?'Включён':'Выключен';
+  }
+  function changed(){apply();auto=false;report=null;askedAt=0;}
+  function denied(){
+    failed=true;
+    const warn=report;report=null;
+    warn?.('Telegram не разрешил полный экран. Игра займёт всё доступное окно.');
+  }
+  function request(gesture){
+    if(!tg||active())return;
+    if(native()&&!failed){
+      if(askedAt&&Date.now()-askedAt<1000)return;
+      try{askedAt=Date.now();tg.requestFullscreen();return;}catch{failed=true;}
+    }
+    if(gesture&&browser()){
+      try{html.requestFullscreen().catch(denied);return;}catch{}
+    }
+    if(gesture)denied();
+  }
+  if(tg){
+    tg.onEvent('fullscreenChanged',changed);
+    tg.onEvent('fullscreenFailed',denied);
+    for(const e of ['safeAreaChanged','contentSafeAreaChanged'])tg.onEvent(e,apply);
+    document.addEventListener('fullscreenchange',changed);
+  }
+  function retry(){if(auto&&!active())request(true);}
+  return {active,mobile,desktop,retry,ok:()=>native()||browser(),
+    start(enabled){
+      try{if(!enabled&&tg?.isFullscreen&&localStorage.getItem('ember.fs')==='0')tg.exitFullscreen();}catch{}
+      apply();auto=enabled&&!!tg&&!active();
+      if(!auto)return;
+      request(false);
+      document.addEventListener('click',retry,{capture:true,once:true});
+    },
+    set(on,warn=window.__emberToast){
+      auto=false;report=warn;askedAt=0;
+      if(on){request(true);return;}
+      if(document.fullscreenElement)document.exitFullscreen().catch(denied);
+      if(tg?.isFullscreen)tg.exitFullscreen();
+    }};
 })();
 </script>
 <script id="ember-net-social">
@@ -3453,7 +3504,7 @@ window.EmberFS=(()=>{const W=window.Telegram&&window.Telegram.WebApp,tg=W&&W.ini
   N.sid=Math.random().toString(36).slice(2,10)+Date.now().toString(36);
   N.saveGet=()=>tg?call('/save?dev='+N.dev+'&sid='+N.sid).then(r=>{if(r&&typeof r.admin!=='undefined')window.__EMBER_ADMIN=!!r.admin;return r;}):Promise.resolve(null);
   N.ping=()=>tg?call('/session/ping',{sid:N.sid,dev:N.dev}):Promise.resolve(null);
-  N.savePut=(data,keep)=>{if(!tg)return Promise.resolve(null);return fetch(API+'/save',{method:'POST',keepalive:!!keep,headers:{'Content-Type':'application/json','X-Init-Data':tg.initData},body:JSON.stringify(Object.assign({},data,{sid:N.sid,dev:N.dev}))}).then(r=>r.ok?r.json():null).catch(()=>null);};
+  N.savePut=(data,keep,signal)=>{if(!tg)return Promise.resolve(null);return fetch(API+'/save',{method:'POST',keepalive:!!keep,signal,headers:{'Content-Type':'application/json','X-Init-Data':tg.initData},body:JSON.stringify(Object.assign({},data,{sid:N.sid,dev:N.dev}))}).then(r=>r.ok?r.json():null).catch(()=>null);};
   N.raidHit=(dmg,room)=>call('/raid/hit',{ci:N.chat(),dmg,room});
   N.raidClaim=()=>call('/raid/claim',{ci:N.chat()});
   /* duels: a challenge link anyone can take; the server fights it out with the two heroes' numbers */
@@ -6056,7 +6107,7 @@ function loadSave(){
   const n=newSave();if(TG_UID)n.owner=TG_UID;return n;
 }
 let saveTimer=0;
-function persist(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{S.savedAt=Date.now();try{const j=JSON.stringify(S);localStorage.setItem(SAVE_KEY,j);if(TG_UID&&SAVE_KEY!==SAVE_KEY_OLD)localStorage.setItem(SAVE_KEY_OLD,j);storageOK=true;}catch(e){storageOK=false;}cloudDirty=true;},120);}
+function persist(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{saveTimer=0;S.savedAt=Date.now();try{const j=JSON.stringify(S);localStorage.setItem(SAVE_KEY,j);if(TG_UID&&SAVE_KEY!==SAVE_KEY_OLD)localStorage.setItem(SAVE_KEY_OLD,j);storageOK=true;}catch(e){storageOK=false;}cloudDirty=true;},120);}
 /* ---- CLOUD SAVE (Telegram only): upload a few seconds after changes; on start take whichever copy has played more ---- */
 let cloudDirty=false,cloudReady=false;
 /* what the settings show: on / off (and why) / taken by another device */
@@ -6066,7 +6117,7 @@ function cloudOn(){return !!(window.EmberNet&&EmberNet.tg&&EmberNet.saveGet);}
 let syncWarned=false;function syncLost(){if(syncWarned)return;syncWarned=true;toast('Нет связи с сервером: прогресс не сохраняется в облаке. Перезапусти игру',null);}
 function cloudPush(keep){if(!cloudOn()||!cloudReady||!S||CLOUD.taken||CLOUD.bad)return;cloudDirty=false;const p=EmberNet.savePut({save:S,score:playScore(S),ts:S.savedAt||Date.now()},keep);if(p&&p.then)p.then(r=>{if(r&&r.wipe){wipeLocal(r.wipe);return;}if(r&&r.taken){lockOut(r.dev);return;}if(r&&r.bad){badSave(r.bad,r.stuck);return;}if(r&&r.ok)CLOUD.at=Date.now();if(!r&&!keep){cloudDirty=true;syncLost();}});}
 /* before a duel or a ghost fight the server must have this very hero, not the one from the last autosave */
-async function cloudFlush(){if(!cloudOn()||!S)return true;if(CLOUD.bad)return false;if(CLOUD.taken){lockOut();return false;}let r=null;try{r=await EmberNet.savePut({save:S,score:playScore(S),ts:Date.now()});}catch(e){}if(r&&r.wipe){wipeLocal(r.wipe);return false;}if(r&&r.taken){lockOut(r.dev);return false;}if(r&&r.bad){badSave(r.bad,r.stuck);return false;}if(!r){syncLost();return false;}if(r.reason==='permit'||r.reason==='session'){toast('Сервер отклонил прогресс боя. Проверь сессию',null);return false;}cloudDirty=false;return true;}
+async function cloudFlush(signal){if(!cloudOn()||!S)return true;if(CLOUD.bad)return false;if(CLOUD.taken){lockOut();return false;}let r=null;try{r=await EmberNet.savePut({save:S,score:playScore(S),ts:Date.now()},false,signal);}catch(e){}if(r&&r.wipe){wipeLocal(r.wipe);return false;}if(r&&r.taken){lockOut(r.dev);return false;}if(r&&r.bad){badSave(r.bad,r.stuck);return false;}if(!r){syncLost();return false;}if(signal&&!r.ok)return false;if(r.reason==='permit'||r.reason==='session'){toast('Сервер отклонил прогресс боя. Проверь сессию',null);return false;}cloudDirty=false;return true;}
 setInterval(()=>{if(cloudDirty)cloudPush(false);},6000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){try{if(fight&&fight.f.done&&!fight.handled){fight.handled=true;finishFight();}}catch(e){}if(cloudDirty)cloudPush(true);}});  // v289: a won fight counts even if the app is closed during the victory pause
 /* v246: the server refused a save no honest game can make (edited by hand): the hero goes back to the last one the server kept */
@@ -8878,7 +8929,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='449';
+const APP_VER='450';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -9433,7 +9484,7 @@ document.addEventListener('pointerdown',ev=>{const bt=$('btnFight');if(!bt||!bt.
 document.addEventListener('click',ev=>{const bt=$('btnFight');if(bt&&bt.contains(ev.target))fbClickAt=Date.now();},true);
 function fightGoNeeded(mode){return (mode==='progress'||mode==='farm')&&cloudOn()&&EmberNet.fightGo&&(!isAdmin()||window.OW_FLAGS?.phase==='full');}
 function startFight(mode,room,xopts){
-  if(window.WorldUI?.active||fight||busy||(cdLeft()>0&&mode!=='raid'))return;
+  if(window.WorldUI?.active||window.WorldUI?.pending||fight||busy||(cdLeft()>0&&mode!=='raid'))return;
   if(!S.cls||clsGone()){classPicker(true);return;}
   if(fightGoNeeded(mode)&&!fightGoOk){if(fightGoPending)return;fightGoPending=true;fightGoAt=Date.now();
     if(window.OW_FLAGS?.phase==='full'){
@@ -9965,7 +10016,7 @@ function autoStop(why){if(!AUTO.on)return;AUTO.on=false;AUTO.fails=0;AUTO.farm=n
    farmed floor); the next launch turns it back on once the title is gone and plays the missed time like a folded app (up to 3 h). */
 function autoMark(){if(!S)return;if(AUTO.on)S.autoRun={t:gNow(),farm:AUTO.farm};else delete S.autoRun;persist();}
 setInterval(()=>{if(AUTO.on&&S)S.autoRun={t:Date.now(),farm:AUTO.farm};},5000);
-function autoResume(tries){if(window.WorldUI?.active)return;tries=tries||0;const R=S&&S.autoRun;if(!R||AUTO.on)return;
+function autoResume(tries){if(window.WorldUI?.active||window.WorldUI?.pending)return;tries=tries||0;const R=S&&S.autoRun;if(!R||AUTO.on)return;
   if(!S.cls||titleOn||CLOUD.taken||CLOUD.bad){delete S.autoRun;persist();return;}
   if(!STARS){if(tries<20)setTimeout(()=>autoResume(tries+1),1000);return;}
   if(!autoOwned()){delete S.autoRun;persist();toast('Автофарм остановлен: пропуски закончились',null);return;}
@@ -10997,7 +11048,7 @@ function howToModal(){openModal(`<div class="sheet px"><h3>Как играть</
   <button class="btn ember" data-act="close" data-focus>Понятно</button></div>`);}
 function settingsModal(){openModal(`<div class="sheet px"><h3>Настройки</h3>
   <div class="switch"><span>Звук</span><button class="btn sm" data-act="sound">${S.sound?'Включён':'Выключен'}</button></div>
-  <div class="switch"><span>Полный экран</span><button class="btn sm" data-act="fullscr">${fsOn()?'Включён':'Выключен'}</button></div>
+  <div class="switch"><span>Полный экран</span><button class="btn sm" data-act="fullscr">${EmberFS.active()?'Включён':'Выключен'}</button></div>
     <div class="switch"><span>Громкость эффектов</span><input type="range" id="sfxVol" min="0" max="100" value="${Math.round((S.sfxVol!=null?S.sfxVol:1)*100)}" style="width:50%"></div>
   <div class="switch"><span>Напомнить, когда герой отдохнёт</span><button class="btn sm" data-act="notify">${S.notify?'Включено':'Выключено'}</button></div>
   <p class="note">${window.EmberNet&&EmberNet.tg?'Прогресс сохраняется на сервере и переносится между устройствами.':storageOK?'Прогресс сохраняется в этом браузере.':'Хранилище браузера недоступно: прогресс живёт до перезагрузки страницы.'}</p>
@@ -11350,7 +11401,7 @@ function duelReplayMini(d){
     <p class="dres" id="dres">&nbsp;</p>
     <div class="row"><button class="btn sm" data-act="duel-skip">Пропустить</button><button class="btn" data-act="close" data-focus>Закрыть</button></div></div>`);
   const cv=$('duelcv'),surface=mk(200,90),q=ctx2(surface),screen=ctx2(cv);
-  const pixel=EmberPixels.unit()/(window.__deskK||1);
+  const pixel=EmberPixels.unit();
   cv.width=Math.max(1,Math.floor(cv.clientWidth/pixel));cv.height=Math.round(cv.width*.45);
   cv.style.width=cv.width*pixel+'px';cv.style.height=cv.height*pixel+'px';
   screen.imageSmoothingEnabled=false;
@@ -12144,7 +12195,7 @@ function grCleanup(){if(!GRS)return;S.st.kills=GRS.kills;SC.hero=GRS.heroSave||S
 function grResize(r){
   const KH=!!(GRS.D.wb&&KIT_IMG),AW=GRS.D.wb?L.WB_AW:L.GR_AW,AH=GRS.D.wb?L.WB_AH:L.GR_AH,TW=KH?8:10,TOPW=KH?32:22,BOTW=KH?16:10,needW=AW+2*TW,needH=AH+TOPW+BOTW;
   const sw=r.width-4,sh=r.height-4;
-  const scale=EmberPixels.fit(Math.min(sw/needW,sh/needH,6),window.__deskK||1);
+  const scale=EmberPixels.fit(Math.min(sw/needW,sh/needH,6));
   const W=Math.max(needW,Math.floor(sw/scale)),H=Math.max(needH,Math.min(320,Math.floor(sh/scale)));
   if(GRS.bg&&W===SC.W&&H===SC.H&&scale===SC.scale)return;
   SC.W=W;SC.H=H;SC.scale=scale;cv.width=W;cv.height=H;cv.style.width=W*scale+'px';cv.style.height=H*scale+'px';g=ctx2(cv);
@@ -12233,13 +12284,12 @@ function renderPath(){
     floors+=`<div class="floor ${done?'done':''} ${isCur?'cur':''} ${boss||el?'boss':''}"><span>${r}</span>${boss?`<img src="${UI.crown}" alt="босс">`:el?`<img src="${STAR_ICON}" alt="элита">`:''}${isCur?`<img src="${UI.hero}" alt="герой">`:done?'<span>✓</span>':'<span>·</span>'}</div>`;}
   const row=(icon,k,v)=>`<div class="st"><img src="${icon}" alt=""><span class="k">${k}</span><span class="v">${v}</span></div>`;
   const PT=pathView,inc=(DUELS&&DUELS.incoming||[]).length,raidHot=raidHotNow();
-  const gate=window.OW_FLAGS?.world&&window.WorldUI?.started?'<button class="btn ember" type="button" data-act="ow-enter">Открытый мир</button>':'';
-  const seg=gate+`<div class="pseg" role="tablist">${[['top','Топ',UI.crown],['duel','Дуэли',UI.win],['raid','Рейд',UI.skull],['clan','Клан',UI.def],['me','Я',UI.tower]].map(([k,t,ic])=>`<button role="tab" aria-selected="${PT===k}" class="${PT===k?'on':''}" data-pt="${k}"><img src="${ic}" alt="">${t}${k==='duel'&&inc?`<i class="pbadge">${inc}</i>`:k==='raid'&&(raidHot||grNewGroups())?'<i class="pbadge">!</i>':k==='me'&&refReady()?'<i class="pbadge">!</i>':''}</button>`).join('')}</div>`;
-  if(PT==='top'){$('v-path').innerHTML=seg+seasonCard()+`<div id="lbBox"></div>`;if(window.EmberNet)EmberNet.renderBoard($('lbBox'),S.maxCleared);seasonTick();return;}
-  if(PT==='duel'){$('v-path').innerHTML=seg+duelSection();return;}
-  if(PT==='clan'){$('v-path').innerHTML=seg+clanSection();if(!CLAN&&!clanLoading)clanRefresh();return;}
-  if(PT==='raid'){$('v-path').innerHTML=seg+mbSection()+wbSection()+grSection()+raidSection()+raidTestSection();setTimeout(grMarkPubSeen,1500);return;}
-  $('v-path').innerHTML=seg+`
+  const seg=`<div class="pseg" role="tablist">${[['top','Топ',UI.crown],['duel','Дуэли',UI.win],['raid','Рейд',UI.skull],['clan','Клан',UI.def],['me','Я',UI.tower]].map(([k,t,ic])=>`<button role="tab" aria-selected="${PT===k}" class="${PT===k?'on':''}" data-pt="${k}"><img src="${ic}" alt="">${t}${k==='duel'&&inc?`<i class="pbadge">${inc}</i>`:k==='raid'&&(raidHot||grNewGroups())?'<i class="pbadge">!</i>':k==='me'&&refReady()?'<i class="pbadge">!</i>':''}</button>`).join('')}</div>`;
+  if(PT==='top'){$('pathContent').innerHTML=seg+seasonCard()+`<div id="lbBox"></div>`;if(window.EmberNet)EmberNet.renderBoard($('lbBox'),S.maxCleared);seasonTick();return;}
+  if(PT==='duel'){$('pathContent').innerHTML=seg+duelSection();return;}
+  if(PT==='clan'){$('pathContent').innerHTML=seg+clanSection();if(!CLAN&&!clanLoading)clanRefresh();return;}
+  if(PT==='raid'){$('pathContent').innerHTML=seg+mbSection()+wbSection()+grSection()+raidSection()+raidTestSection();setTimeout(grMarkPubSeen,1500);return;}
+  $('pathContent').innerHTML=seg+`
   <div class="panel px"><div class="towerwrap">
     <div><div class="sub">Текущий ярус</div><div class="bigline">Комната <b>${((cur-1)%10)+1}</b> / 10</div>
       <div class="sub" style="margin-top:6px;color:${toBoss===0?'#ff8a94':'var(--muted)'}">${L.isBossRoom(bossR)?(toBoss===0?'Босс в этой комнате':'Босс через '+toBoss+' '+plural(toBoss,'комнату','комнаты','комнат')):(toBoss===0?'Элита в этой комнате':'Элита через '+toBoss+' · босс на '+(Math.ceil(cur/50)*50)+' этаже')}</div>
@@ -13337,7 +13387,7 @@ function gearModal(){
     <p class="note" style="margin:0">Версия игры: <b>${APP_VER}</b> · <a href="#" data-act="terms">Условия и конфиденциальность · 18+</a></p>
     <p class="note cloudln" style="margin:0">${cloudLine()}</p>
     <div class="switch"><span>Звуки боя</span><button class="btn sm" data-act="sound">${S.sound?'Включён':'Выключен'}</button></div>
-    <div class="switch"><span>Полный экран</span><button class="btn sm" data-act="fullscr">${fsOn()?'Включён':'Выключен'}</button></div>
+    <div class="switch"><span>Полный экран</span><button class="btn sm" data-act="fullscr">${EmberFS.active()?'Включён':'Выключен'}</button></div>
     <div class="switch"><span>Вибрация</span><button class="btn sm" data-act="vib">${vibIsOn()?'Включена':'Выключена'}</button></div>
     <div class="switch"><span>Музыка</span><button class="btn sm" data-act="music">${S.musicOn!==false?'Включена':'Выключена'}</button></div>
     <div class="switch"><span>Громкость эффектов</span><input type="range" id="sfxVol" min="0" max="100" value="${Math.round((S.sfxVol!=null?S.sfxVol:1)*100)}" style="width:50%"></div>
@@ -13574,7 +13624,6 @@ document.addEventListener('click',ev=>{
   if(BAG_ACTS.has(a)&&towerLocked(a)){if((a==='sell'||a==='dismantle')){const it=S.inv.find(x=>x.uid===uid);if(it&&isEq(it)){toast('Надетую вещь можно продать после боя — сейчас только то, что в сумке',null);return;}}}
   else if((LOCKED_ACTS.has(a)||POWER_ACTS.has(a))&&towerLocked(a)){towerLockMsg();return;}
   switch(a){
-    case'ow-enter':window.WorldUI?.enter();break;
     case'close':closeModal();break;
     case'item':{const itx=S.inv.find(x=>x.uid===uid);
       if(bagSel&&tab==='bag'&&el.closest('#v-bag .grid')&&itx){if(isEq(itx)){toast('Надетую вещь сначала сними');break;}
@@ -13781,7 +13830,7 @@ document.addEventListener('click',ev=>{
     case'frmax':farmRoom=S.maxCleared;openModal(farmModal.body());farmBind();break;
     case'farmgo':{const i=$('frIn');if(i)farmRoom=Math.min(S.maxCleared,Math.max(1,Math.floor(+i.value||farmRoom)));}closeModal();if(AUTO.on)AUTO.farm=farmRoom;if(tab!=='tower')setTab('tower');startFight('farm',farmRoom);break;
     case'fullscr':{if(!window.EmberFS||!EmberFS.ok()){toast(window.EmberNet&&EmberNet.tg?'Полный экран появится после обновления Telegram':'Полный экран работает в Telegram',null);break;}
-      const fsv=!fsOn();try{localStorage.setItem('ember.fs',fsv?'1':'0');}catch(e){}window.__fsAsked=1;EmberFS.set(fsv);el.textContent=fsv?'Включён':'Выключен';break;}
+      const fsv=!EmberFS.active();try{localStorage.setItem('ember.fs',fsv?'1':'0');}catch(e){}EmberFS.set(fsv);break;}
     case'sound':S.sound=!S.sound;SFX.on=S.sound;el.textContent=S.sound?'Включён':'Выключен';persist();break;
     case'terms':{ev.preventDefault();const u=(window.EMBER_TERMS||(location.origin+'/terms'));try{const W=window.Telegram&&Telegram.WebApp;if(W&&W.openLink&&W.initData)W.openLink(u);else window.open(u,'_blank');}catch(e){window.open(u,'_blank');}break;}
     case'theme':{try{localStorage.setItem('ember.theme',THEME==='old'?'stone':'old');}catch(e){}try{save&&save();}catch(e){}setTimeout(()=>location.reload(),60);break;}
@@ -13861,16 +13910,8 @@ function partnerGift(name,g){if(!S)return;g=g||{};mats().core+=g.cores||0;let it
     const cur=S.inv.find(x=>x.uid===S.eq.weapon);if(!cur||L.itemPower(it)>L.itemPower(cur))S.eq.weapon=it.uid;}catch(e){it=null;}
   try{onGearChanged();}catch(e){}persist();starsRefresh();
   whenFree(()=>openModal(`<div class="sheet px px-gold"><h3>Подарок от партнёра «${esc(name)}»</h3><p class="note" style="font-size:14px;color:var(--text)">Код принят — держи подарок${it?' (оружие уже надето)':''}:</p><div class="giftrow">${g.skips?`<span><img src="${TICKET_ICON}" alt="">${g.skips} ${plural(g.skips,'пропуск','пропуска','пропусков')} отдыха</span>`:''}${g.cores?`<span><img src="${CORE_ICON}" alt="">${g.cores} ${plural(g.cores,'ядро','ядра','ядер')}</span>`:''}${g.gold?`<span><img src="${UI.coin}" alt="">${fmtN(g.gold)} золота</span>`:''}${g.dust?`<span><img src="${DUST_ICON}" alt="">${fmtN(g.dust)} пыли</span>`:''}${it?`<span><img src="${itemIcon(it.tid)}" alt=""><i class="rc${it.rarity}" style="font-style:normal">${esc(it.name)}</i></span>`:''}</div><p class="note">С пропусками открыт автофарм — поднимайся!</p><button class="btn ember" data-act="close" data-focus>Забрать</button></div>`));}
-/* laptops and desktops: the game keeps a phone's tall proportions. Telegram Desktop opens it in a wide, short window; laid
-   out as is, every bar keeps its height and only the room shrinks. Instead the game is laid out on a tall page (about 780
-   high, 0.56 as wide) and that page is scaled to the window's height (never below 0.8) and centred; the sides stay dark. */
-function desktopFit(){const W=innerWidth,H=innerHeight,b=document.body,fine=matchMedia('(pointer:fine)').matches;
-  let k=1,lw=0,lh=0;
-  if(fine&&W/H>0.6&&H>=360){k=Math.max(0.8,Math.min(2.6,H/780));lh=H/k;lw=Math.min(W/k,Math.max(380,lh*0.56));}
-  window.__deskK=lw?k:1;
-  if(lw){b.style.width=lw+'px';b.style.height=lh+'px';b.style.transform=`translateX(${Math.max(0,(W-lw*k)/2)}px) scale(${k})`;b.style.transformOrigin='0 0';
-    document.documentElement.style.overflow='hidden';document.documentElement.style.background='var(--void)';}
-  else{b.style.width='';b.style.height='';b.style.transform='';}
+function desktopFit(){
+  document.documentElement.classList.toggle('desktop-game',EmberFS.desktop());
   if(typeof resize==='function')requestAnimationFrame(()=>resize(true));}
 addEventListener('resize',desktopFit);
 /* the owner sees the debug menu in Telegram too, and can post a short line for every player */
@@ -13901,15 +13942,14 @@ async function noticePost(text,hours){const W=window.Telegram&&window.Telegram.W
   const until=()=>{const d=new Date(Date.now()+hours*3600000);return d.toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});};if(!W||!W.initData){noticeText=text;showNotice();done();noticeStat(text?'Предпросмотр: видно только здесь. Всем — отправь из Telegram':'Объявление убрано',text?null:true);toast(text?'Предпросмотр: видно только здесь. Всем — отправь из Telegram':'Объявление убрано',null);return;}
   try{const r=await fetch(NOTICE_API+'/admin/notice',{method:'POST',headers:{'Content-Type':'application/json','X-Init-Data':W.initData},body:JSON.stringify({text,hours})});
     if(!r.ok)throw r.status;done();const m=text?`✓ Показано всем ${nHours(hours)}, до ${until()}`:'✓ Объявление убрано';noticeStat(m,true);toast(m,UI.check);SFX.play('buff');noticeText=text;showNotice();}catch(e){done();noticeStat('✗ Сервер не принял объявление ('+e+')',false);toast('Сервер не принял объявление ('+e+')',null);}}
-/* full screen: on by default on phones, off on computers (there it would cover the whole monitor) */
 window.__emberToast=m=>toast(m,null);
-/* full screen is this device's own choice: it does not travel with the save (a phone keeps it on when the hero was last played on an iPad) */
-function fsOn(){let v=null;try{v=localStorage.getItem('ember.fs');}catch(e){}if(v==='1'||v==='0')return v==='1';
-  return !!(window.EmberFS&&EmberFS.mobile()&&Math.min(screen.width,screen.height)<700);}
+function fsOn(){try{const v=localStorage.getItem('ember.fs');if(v==='1'||v==='0')return v==='1';}catch{}
+  return EmberFS.desktop()||(EmberFS.mobile()&&Math.min(screen.width,screen.height)<700);}
 function start(data){
   S=(data&&data.save)||loadSave();
   SFX.on=S.sound!==false;
-  try{if(window.EmberFS&&EmberFS.ok()&&fsOn())EmberFS.set(true);if(window.EmberFS)EmberFS.apply();}catch(e){}
+  desktopFit();
+  EmberFS.start(fsOn());
   for(const k of L.SLOTS)if(!(k in S.eq))S.eq[k]=null;
   if(!S.skills)S.skills={};
   if(S.stars>0&&!S.starsMig){const n=S.stars;mats().core+=n;S.starsMig=1;S.stars=0;setTimeout(()=>toast(`Звёзды теперь только покупаются: твои ${n} заработанных звёзд обменены на ${n} ${plural(n,'ядро','ядра','ядер')}`,CORE_ICON),2500);}
@@ -13936,7 +13976,7 @@ function start(data){
   try{$('icoStar').src=STAR_ICON;$('icoSkip').src=TICKET_ICON;$('icoAuto').src=UI.atk;}catch(e){}updAuto();starsRefresh();setTimeout(questsRefresh,1500);setInterval(()=>{if(document.visibilityState==='visible')starsRefresh();},120000);
   if(window.EMBER_STUDIO){setTimeout(studioOpen,50);}else try{showTitle();}catch(e){showErr('title: '+e.message+' @ '+stackOf(e));}
   document.addEventListener('input',e=>{if(e.target&&e.target.id==='sfxVol'){S.sfxVol=+e.target.value/100;SFX.setVol(S.sfxVol);persist();clearTimeout(SFX.pv);SFX.pv=setTimeout(()=>SFX.play('coin'),120);return;}if(e.target&&e.target.id==='musVol'){S.musicVol=+e.target.value/100;Music.vol=S.musicVol;Music.apply();audioAmbient();persist();musPrefSave();}});
-  setTimeout(welcome,800);cloudSync();desktopFit();noticePoll();setInterval(noticePoll,60000);
+  setTimeout(welcome,800);cloudSync();noticePoll();setInterval(noticePoll,60000);
   try{if(sessionStorage.getItem('ember.bad')!=null){const why=sessionStorage.getItem('ember.bad');sessionStorage.removeItem('ember.bad');setTimeout(()=>openModal(`<div class="sheet px"><h3>Сохранение не принято</h3><p class="note" style="font-size:14px;text-align:left">Сервер отклонил прогресс, который невозможно получить в игре${why?` (${esc(why)})`:''}. Герой возвращён к последнему сохранению, которое принял сервер.</p><div class="row"><button class="btn ember" data-act="close">Понятно</button></div></div>`),1200);}
   if(sessionStorage.getItem('ember.wiped')){sessionStorage.removeItem('ember.wiped');setTimeout(()=>openModal(`<div class="sheet px"><h3>Прогресс обнулён</h3><p class="note" style="font-size:14px;color:var(--text)">Администрация башни сбросила прогресс. Начинаем с первого этажа. Звёзды и пропуски остались на счету.</p><button class="btn ember" data-act="close" data-focus>Понятно</button></div>`),1200);}}catch(e){}
   try{if(sessionStorage.getItem('ember.cloudLoaded')){sessionStorage.removeItem('ember.cloudLoaded');setTimeout(()=>toast('Прогресс загружен из облака',UI.check),900);}}catch(e){}
@@ -13946,7 +13986,14 @@ function start(data){
   if(window.EmberNet&&EmberNet.clanId)clanInvite=EmberNet.clanId();
   if(window.EmberNet&&EmberNet.duelId){duelInvite=EmberNet.duelId();duelsOpen=EmberNet.duelsOpen();friendsOpen=!!(EmberNet.friendsOpen&&EmberNet.friendsOpen());}
   if(cloudOn()&&window.OW_FLAGS&&(OW_FLAGS.world||OW_FLAGS.phase!=='off'))window.WorldUI?.init({
-    flush:cloudFlush, current:()=>S.cls, nav:()=>EmberNet.nav({tab,modal:!$('modal').hidden}),
+    flush:async()=>{
+      if(!cloudReady||CLOUD.bad||CLOUD.taken)return false;
+      if(!cloudDirty&&!saveTimer)return true;
+      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),7000);
+      try{return await cloudFlush(ctl.signal);}finally{clearTimeout(timer);}
+    },
+    tower:()=>setTab('tower'), auto:()=>AUTO.on, stopAuto:()=>autoStop('Автофарм остановлен'),
+    current:()=>S.cls, nav:()=>EmberNet.nav({tab,modal:!$('modal').hidden}),
     ready:()=>!!S?.cls&&!titleOn&&!busy&&!fight&&!duel&&!GRS&&!AUTO.on&&!fightGoPending&&!window.__mbBusy&&$('modal').hidden,
     next:()=>S?.room||1, portrait:mbPortrait, item:tid=>Object.hasOwn(L.TMAP,tid)?itemIcon(tid):null, classes:L.CLASSES, enemies:L.ENEMIES,
     hero:(cls,state,t,anim)=>state==='dead'?mbFrames(cls).lying:mbFighterSprite({cls,state,fv:1,ph:0,anim,dur:.36},t),

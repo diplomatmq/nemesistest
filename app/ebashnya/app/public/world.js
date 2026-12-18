@@ -1,6 +1,27 @@
 (() => {
   'use strict';
   const id=s=>document.getElementById(s), ui=window.WorldUI={active:false};
+  const atlas=new Image();
+  atlas.src='a/creators.png';
+  const creators={
+    elder:{row:0,name:'Ивар',job:'Хранитель света',line:'Я поставил первую линзу на вершину Башни. Теперь каждый новый этаж уносит её выше.'},
+    smith:{row:1,name:'Мирон',job:'Мастер горна',line:'Я выковал петли для ворот. Прошло семь веков, а скрипит до сих пор только левая.'},
+    scribe:{row:2,name:'Лира',job:'Летописец',line:'Мы строили Башню сверху вниз. Не веришь? На первом чертеже лестница ведёт в облака.'}
+  };
+  function creatorCard(key){
+    const c=creators[key];
+    return `<div class="owCreator"><canvas width="32" height="32" data-row="${c.row}" aria-label="${c.name}"></canvas><div><strong>${c.name} · ${c.job}</strong><p>${c.line}</p></div></div>`;
+  }
+  function paintPanel(){
+    if(!atlas.naturalWidth||!paper)return;
+    for(const c of paper.querySelectorAll('canvas[data-row],canvas[data-icon]')){
+      const g=c.getContext('2d'),n=c.width;
+      g.clearRect(0,0,n,n);
+      if(c.dataset.row!==undefined)g.drawImage(atlas,0,32*c.dataset.row,32,32,0,0,32,32);
+      else g.drawImage(atlas,16*c.dataset.icon,96,16,16,0,0,16,16);
+    }
+  }
+  atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
   const msg={restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const titles=['Атака','Натиск','Охват','Обет','Гроза'];
@@ -26,7 +47,9 @@
   function stop(){keys={};held=false;dx=dy=0;stick=null;id('owKnob').style.transform='';}
   function panel(title,html){
     stop();root.hidden=shade.hidden=false;
-    paper.innerHTML=btn('close','×').replace('class=""','class="close"')+'<h2>'+title+'</h2>'+html;
+    root.style.setProperty('--unit',EmberPixels.unit()+'px');
+    paper.innerHTML=btn('close','×').replace('class=""','class="close"')+'<h2>'+title+'</h2>'+html.replaceAll('⚡','<i class="owBolt" role="img" aria-label="энергия"></i>').replaceAll('★','<i class="owStar" aria-hidden="true"></i><span class="owAlt">★</span>');
+    paintPanel();
     paper.scrollTop=0;
   }
   function close(){shade.hidden=true;root.hidden=!ui.active;}
@@ -43,7 +66,7 @@
     for(const el of [id('owGauge'),id('owPower')]){
       el.hidden=false;el.style.setProperty('--pc',100*v/power.maximum+'%');
       const tower=el.id==='owPower'&&power.phase==='full'?' · бой '+(r%50===0?c.boss:r%10===0?c.elite:c.floor):'';
-      el.textContent='⚡ '+v+'/'+power.maximum+' +'+power.reserve+tower;
+      el.textContent=v+'/'+power.maximum+' +'+power.reserve+tower;
     }
     if(id('owClock'))id('owClock').textContent=full?'Следующая через '+next+' с · полная через '+money(full):'Шкала заполнена';
   }
@@ -66,20 +89,13 @@
       if(cmd==='status'){
         id('owDock').hidden=!r.world&&!r.energy;
         id('owEntry').hidden=!r.world;
-        id('owEntry').textContent='🌍 Открытый мир'+(r.unlocked?'':' · 50');
+        id('owEntry').textContent='Открытый мир'+(r.unlocked?'':' · 50');
         ui.energy(r.energy);
         if(r.world&&r.intro&&!announced){
           const show=()=>{if(ui.active||announced)return;if(!art.ready()||!root.hidden)return setTimeout(show,1500);
             announced=true;
-            panel('За пределами Башни обнаружен новый мир',`<canvas class="reveal" width="202" height="70"></canvas><p>На старой дороге горят огни. Выбери спутника и отправляйся на поиски Создателей.</p>${btn('enter','🌍 Открытый мир','',true)} ${btn('close','Позже')}`);
-            const g=paper.querySelector('canvas').getContext('2d');
-            for(let i=0;i<202;i++){
-              const y=43+Math.round(6*Math.sin(i/15)+3*Math.cos(i/6));
-              g.fillStyle='#386354';g.fillRect(i,y,1,70);
-              if(i%5===0){g.fillStyle='#faac53';g.fillRect(i,y-5,1,2);}
-            }
-            const f=art.hero('knight','idle',0,0);g.drawImage(f.c,66,2);
-            for(let i=0;i<5;i++)g.drawImage(art.props().brazier,5+43*i,40);
+            panel('За пределами Башни обнаружен новый мир',`<canvas class="reveal" width="202" height="70"></canvas><p>На старой дороге горят огни. Выбери спутника и отправляйся на поиски Создателей.</p>${btn('enter','Открытый мир','',true)} ${btn('close','Позже')}`);
+            worldEntrance.preview(paper.querySelector('.reveal'),art,art.current());
           };show();
         }
       }else {wallet(r.energy);if(cmd!=='shop')art.refresh();}
@@ -130,23 +146,36 @@
   }
   function fullscreen(){
     const tg=window.Telegram?.WebApp;
-    try{tg?.expand();if(tg?.isVersionAtLeast?.('8.0')&&tg.requestFullscreen){tg.requestFullscreen();return;}}catch{}
+    if(tg?.initData){
+      try{tg.expand();if(tg.isVersionAtLeast?.('8.0')&&tg.requestFullscreen&&!tg.isFullscreen)tg.requestFullscreen();}catch{}
+      return;
+    }
     document.documentElement.requestFullscreen?.().catch(()=>note('Полный экран недоступен'));
   }
   ui.enter=async()=>{
     if(entering||ui.active)return;
     if(!art.ready())return art.notify('Заверши бой и останови автофарм');
-    entering=true;close();
+    entering=true;close();root.hidden=false;id('owLoading').hidden=false;
     try{
-      if(!(await art.flush()))return;
+      if(!(await art.flush())||!art.ready())return;
       const r=await EmberNet.world({cmd:'enter'});
       if(!r.ok)return art.notify(msg[r.reason]||'Мир недоступен');
       offline=false;wasFullscreen=!!(document.fullscreenElement||window.Telegram?.WebApp?.isFullscreen);
-      generation++;ui.active=true;seq=0;root.hidden=id('owStage').hidden=false;
-      apply(r);fullscreen();draw();tick();
+      generation++;ui.active=true;seq=0;
+      apply(r);art.nav();fullscreen();
+      id('owLoading').hidden=true;
+      await window.worldEntrance?.(root,art,hero().cls);
+      if(!ui.active)return;
+      id('owStage').hidden=false;draw();tick();
       if(party.heroes.length===1)choose();
     }catch(e){console.error(e);leave();art.notify('Не удалось открыть мир');}
-    finally{entering=false;}
+    finally{entering=false;id('owLoading').hidden=true;if(!ui.active)root.hidden=true;}
+  };
+  ui.back=()=>{
+    if(entering){id('owEntrance')?.skip();return true;}
+    if(!root||root.hidden)return false;
+    if(!shade.hidden)close();else leave();
+    return true;
   };
   function leave(){
     if(ui.active&&party)EmberNet.world({cmd:'leave',token:party.token,seq:++seq}).catch(()=>{});
@@ -156,7 +185,7 @@
       if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
       try{if(window.Telegram?.WebApp?.isFullscreen)window.Telegram.WebApp.exitFullscreen?.();}catch{}
     }
-    ui.sync();
+    art.nav();ui.sync();
   }
   async function tick(){
     const tag=generation;
@@ -186,15 +215,12 @@
   function archive(){
     panel('Архив Создателей',`Расшифровано · ${party.found.filter(Boolean).length} / ${game.book.length}
       ${bar(party.found.filter(Boolean).length,game.book.length)}
-      ${game.book.map(([name,story],i)=>`<article><canvas width="24" height="22" data-icon="${i}"></canvas>
+      <h3>Древние создатели</h3>${Object.keys(creators).map(creatorCard).join('')}
+      <h3>Реликвии</h3>
+      ${game.book.map(([name,story],i)=>`<article><canvas width="16" height="16" data-icon="${i}" class="${party.found[i]?'':'unread'}"></canvas>
       <strong>${party.found[i]?name:'Запись закрыта'}</strong> × ${party.bag[i]}<p>${party.found[i]?story:'Найди следы Создателей в тайниках и боях.'}</p></article>`).join('')}
       ${game.projects[3]?.done?'<article>Последняя смена<br>Город уцелел под землёй. Свет маяка поддерживают те, кто однажды закрыл врата. У восточной стены осталась их карта.</article>':''}
       ${btn('projects','Исследования клана')}`);
-    paper.querySelectorAll('canvas').forEach((el,i)=>{
-      const ctx=el.getContext('2d');ctx.fillStyle=party.found[i]?['#f5d399','#dd996a','#6fe9ec','#ec7288','#aac581'][i]:'#635874';
-      for(let y=0;y<16;y++){const d=Math.floor(Math.abs(y-8)*(i===2?.76:i===3?.48:.12));ctx.fillRect(4+d,3+y,15-d*2,1);}
-      ctx.fillStyle='#594253';for(let j=0;j<3;j++)ctx.fillRect(8,7+j*3,7-j,1);
-    });
   }
   async function projects(){
     const r=await send('projects');if(!r)return;
@@ -209,12 +235,13 @@
   async function interact(period='today'){
     const place=closest();
     if(distance(place)>42)return note('Подойди к объекту');
-    if(place.name==='smith'&&period!=='yes')return panel('Кузнец Мирон','После открытия горна можно закалять оружие. '+btn('confirmUse','Закалить · 2 сердца линзы',place.i));
+    if(place.name==='smith'&&period!=='yes')return panel('Древние создатели',creatorCard('smith')+'После открытия горна можно закалять оружие. '+btn('confirmUse','Закалить · 2 сердца линзы',place.i));
     if(place.name==='gate'&&period!=='yes')return panel('Арка семи жил','Карта глубин, золото и опыт. '+btn('confirmUse','Отправиться'+(power?' · ⚡'+power.cost.expedition:''),place.i));
     const r=await send('use',{place:place.i,period});if(!r)return;
     if(r.place==='board')panel('Летопись Башни',Object.entries({today:'Сегодня',three:'3 дня',week:'7 дней',season:'Сезон',all:'Все времена'}).map(([v,t])=>{v=({three:'3',week:'7'})[v]||v;return btn('period',t,v,v===period);}).join('')+
       (r.events.map(e=>`<article><details><summary>${escape(e.title)}</summary>${escape(e.detail)}<p>${new Date(e.moment*1000).toLocaleString('ru')}</p></details></article>`).join('')||'<p>За этот период записей пока нет.</p>'));
-    else if(r.place==='elder')panel('Хранитель','Я исцелил тебя. Ищи чертежи к западу от деревни. Печати охраняют сильные противники. <br>'+btn('archive','Открыть архив'));
+    else if(r.place==='elder')panel('Древние создатели',creatorCard('elder')+'Здоровье восстановлено. Ищи чертежи к западу от деревни.<br>'+btn('archive','Открыть архив'));
+    else if(r.place==='scribe')panel('Древние создатели',creatorCard('scribe')+'Расшифровано записей · '+r.decoded+' / '+game.book.length+'<br>'+btn('archive','Открыть архив','',true));
     else {close();note(r.place==='smith'?'Оружие закалено':r.place==='gate'?'Карта глубин · +40 золота и опыта':'Находка в Архиве Создателей');}
   }
   function menu(){
@@ -224,8 +251,10 @@
   }
   function minimap(){
     panel('Карта долины','<canvas width="480" height="360" style="width:100%"></canvas><p>Белая точка — ты. Алые — противники. Золотые — места интереса.</p>'+map.places.map(([x,y,,t])=>escape(t)+' · '+x+', '+y).join('<br>'));
-    const g=paper.querySelector('canvas').getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(land,0,0,480,360);
-    function point(x,y,c){g.fillStyle=c;g.fillRect(Math.floor(x/2)-3,Math.floor(y/2)-3,7,7);}
+    const c=paper.querySelector('canvas'),unit=EmberPixels.unit();
+    c.width=Math.floor(c.clientWidth/unit);c.height=Math.round(c.width*map.height/map.width);c.style.width=c.width*unit+'px';
+    const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(land,0,0,c.width,c.height);
+    function point(x,y,color){g.fillStyle=color;g.fillRect(Math.floor(x*c.width/map.width)-1,Math.floor(y*c.height/map.height)-1,3,3);}
     map.places.forEach(([x,y])=>point(x,y,'#ffcc44'));game.mobs.forEach(m=>point(m.x,m.y,'#fa4949'));point(party.x,party.y,'white');
   }
   const swap=()=>party.heroes.length===1?choose():send('switch');
@@ -264,9 +293,10 @@
     if(!ui.active)return;
     drawId=requestAnimationFrame(draw);
     const w=innerWidth,h=innerHeight;
-    zoom=w<630?2:w<1600?3:4;
-    const W=Math.ceil(w/zoom),H=Math.ceil(h/zoom);
-    if(scene.width!==W||scene.height!==H){scene.width=W;scene.height=H;q.imageSmoothingEnabled=false;}
+    const unit=EmberPixels.viewport(scene);
+    if(zoom!==unit||!root.style.getPropertyValue('--unit'))root.style.setProperty('--unit',unit+'px');
+    zoom=unit;
+    const W=scene.width,H=scene.height;
     if(letters.canvas.width!==w||letters.canvas.height!==h){letters.canvas.width=w;letters.canvas.height=h;}
     letters.clearRect(0,0,w,h);
     const walk=Math.hypot(actor.x-party.x,actor.y-party.y)>1;
@@ -274,14 +304,20 @@
     camX=Math.round(actor.x-W/2);camY=Math.round(actor.y-H/2);
     q.fillStyle='#111422';q.fillRect(0,0,W,H);q.save();q.translate(-camX,-camY);q.drawImage(land,0,0);
     const time=t/1000,now=serverNow();
-    const text=(x,y,s,color='#ffdc96')=>{
+    const text=(x,y,s,color='#ffdc96',energyCost=0)=>{
       const g=letters;
       x=Math.round((x-camX)*zoom);y=Math.round((y-camY)*zoom);
       if(x<0||x>w||y<0||y>h)return;
-      g.font='bold '+(zoom===2?11:13)+'px system-ui';g.textAlign='center';g.fillStyle='#121021de';
-      const width=Math.ceil(g.measureText(s).width);
+      g.font='bold '+(zoom<=2?12:14)+'px "Ember Pixel", monospace';g.textAlign='center';g.fillStyle='#121021de';
+      const base=Math.ceil(g.measureText(s).width);
+      const width=base+(energyCost?16+Math.ceil(g.measureText(String(energyCost)).width):0);
       x=Math.max(width/2+6,Math.min(w-width/2-6,x));
-      g.fillRect(Math.floor(x-width/2)-4,y-13,width+8,17);g.fillStyle=color;g.fillText(s,x,y);
+      const left=Math.round(x-width/2);
+      g.fillRect(left-4,y-13,width+8,17);g.fillStyle=color;g.textAlign='left';g.fillText(s,left,y);
+      if(energyCost){
+        if(atlas.naturalWidth)g.drawImage(atlas,96,96,16,16,left+base+1,y-13,16,16);
+        g.fillText(String(energyCost),left+base+16,y);
+      }
     };
     function person(cls,x,y,state,flip=false,anim=0,white=false){
       x=Math.round(x);y=Math.round(y);const f=art.hero(cls,state,time,anim);
@@ -289,8 +325,12 @@
       q.drawImage(white?(flip?f.whiteF:f.white):(flip?f.flip:f.c),x-(state==='dead'?17:32),y-(state==='dead'?14:54));
     }
     for(const [x,y,k,label] of map.places){
-      const npc=k==='elder'||k==='smith';
-      if(npc)person(k==='elder'?'mage':'orc',x,y,'idle');
+      const npc=creators[k];
+      if(npc&&atlas.naturalWidth){
+        const frame=[0,1,0,3,0,1,0,2][(Math.floor(time*5)+npc.row*3)%8];
+        q.fillStyle='#11132199';q.fillRect(x-11,y-2,22,4);
+        q.drawImage(atlas,32*frame,32*npc.row,32,32,x-16,y-31,32,32);
+      }
       if(k==='gate'||k==='vault'){
         q.fillStyle='#77ffe3';
         for(let i=0;i<8;i++)q.fillRect(x-9+(i*5)%18,y-Math.floor((time*12+i*7)%29),1,2);
@@ -305,8 +345,8 @@
       q.drawImage(x>actor.x?frame.flip:frame.c,x-Math.floor(frame.w/2),y-frame.h);
       const top=y-frame.h-5;
       q.fillStyle='#31192b';q.fillRect(x-13,top,26,3);q.fillStyle='#ef6b52';q.fillRect(x-12,top+1,Math.ceil(24*m.hp/m.maximum),1);
-      const price=power&&!m.paid?' ⚡'+power.cost[m.kind]:'';
-      text(x,top-3,(m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru)+price,'#ffd3ab');
+      const price=power&&!m.paid?power.cost[m.kind]:0;
+      text(x,top-3,m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru,'#ffd3ab',price);
     }
     for(const a of game.others){
       person(a.cls,a.x,a.y,a.dead?'dead':'idle');
@@ -338,6 +378,7 @@
     });
   }
   function control(e){
+    if(entering)return;
     if(!ui.active)return;
     if(e.target.tagName==='INPUT'&&e.code!=='Escape')return;
     if(!shade.hidden&&e.code!=='Escape')return;
@@ -350,12 +391,14 @@
   ui.init=api=>{
     if(root)return;
     art=api;root=document.createElement('div');root.id='ow';root.hidden=true;
-    root.innerHTML=`<div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
+    root.innerHTML=`<div id="owLoading" role="status" hidden>Открываем ворота…</div>
+      <div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
       <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
       <div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${titles.map((v,i)=>btn('attack',v,i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
       <div id="owShade" hidden><div class="paper" role="dialog"></div></div><div id="owNote" hidden></div>`;
-    document.body.appendChild(root);shade=id('owShade');paper=shade.firstElementChild;
+    // Keep the viewport independent of the transformed Tower column on desktop.
+    document.documentElement.appendChild(root);shade=id('owShade');paper=shade.firstElementChild;
     letters=id('owLabels').getContext('2d');scene=id('owScene');q=scene.getContext('2d');q.imageSmoothingEnabled=false;
     id('owEntry').onclick=ui.enter;id('owPower').onclick=ui.shop;root.onclick=click;
     document.addEventListener('keydown',control,true);

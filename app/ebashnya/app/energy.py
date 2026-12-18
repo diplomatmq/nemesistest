@@ -28,7 +28,7 @@ def dump(data):
 
 class Settings:
     def __init__(self, env=os.environ):
-        self.world = env.get("OPEN_WORLD", "0") == "1"
+        self.world = env.get("OPEN_WORLD", "1") == "1"
         self.phase = env.get("ENERGY_PHASE", "off")
         self.full = self.phase == "full"
         self.enabled = self.world or self.phase != "off"

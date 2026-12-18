@@ -113,13 +113,10 @@ services:
       # Channel и Support
       CHANNEL: ${CHANNEL:-@yourebashnya}
       SUPPORT_URL: ${SUPPORT_URL:-}
-      # Separate test MMORPG service; Mini App only confirms its QR link.
-      # Public HTTPS MMORPG address. Localhost is only for direct local development.
-      MMORPG_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo}
       
       # Stars configuration
       STARS_TEST: ${STARS_TEST:-0}
-      OPEN_WORLD: ${OPEN_WORLD:-0}
+      OPEN_WORLD: ${OPEN_WORLD:-1}
       ENERGY_PHASE: ${ENERGY_PHASE:-off}
       ENERGY_CAP: ${ENERGY_CAP:-60}
       ENERGY_SECONDS: ${ENERGY_SECONDS:-120}
@@ -176,7 +173,7 @@ services:
       MMORPG_PUBLIC_URL: ${MMORPG_PUBLIC_URL:-https://test.ebashnya.win/mmo/}
       MMORPG_CORS_ORIGIN: ${MMORPG_CORS_ORIGIN:-https://test.ebashnya.win}
       MMORPG_SESSION_SECRET: ${MMORPG_SESSION_SECRET:-}
-      OPEN_WORLD: ${OPEN_WORLD:-0}
+      OPEN_WORLD: ${OPEN_WORLD:-1}
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
       BOT_USERNAME: ${BOT_USERNAME:-nemesis_robot}
       APP_NAME: ${APP_NAME:-eBashnya}

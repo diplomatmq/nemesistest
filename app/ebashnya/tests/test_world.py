@@ -120,6 +120,43 @@ class Integration(unittest.TestCase):
         self.assertTrue(c.run("enter")["intro"])
         self.assertFalse(c.run("enter")["intro"])
 
+    def test_creators(self):
+        self.assertTrue(Settings({}).world)
+        self.assertFalse(Settings({}).sale)
+        self.assertEqual(Settings({}).phase,"off")
+        c=self.c
+        c.run("enter")
+        self.assertFalse(c.run("use",place=7)["ok"])
+        c.change(x=529,y=365)
+        r=c.run("use",place=7)
+        self.assertEqual((r["place"],r["decoded"]),("scribe",0))
+        self.assertEqual(r["party"]["caches"],[])
+        self.assertEqual(r["energy"]["value"],60)
+        c.change(x=411,y=322)
+        self.assertEqual(c.run("use",place=1)["place"],"elder")
+        c.change(x=548,y=306)
+        self.assertEqual(c.run("use",place=2)["reason"],"project")
+
+    def test_entrance_without_energy(self):
+        s.FEATURES=Settings({"OPEN_WORLD":"1"})
+        c=Client(804,49)
+        self.assertFalse(c.run("enter")["ok"])
+        self.assertTrue(c.permit()["ok"])
+        self.assertIn(c.uid,s._FTK_DIRTY)
+        sv=s._save_of(c.uid)
+        sv.update(maxCleared=50)
+        sv["st"].update(wins=50,bosses=1)
+        self.assertTrue(s.save_put(c.user,dict(save=sv,score=50001,sid=c.sid))[1]["ok"])
+        self.assertTrue(c.run("enter")["ok"])
+        self.assertIsNone(c.run("status")["energy"])
+
+    def test_entrance_before_first_permit(self):
+        c=self.c
+        sv=s._save_of(c.uid)
+        self.assertTrue(s.save_put(c.user,dict(save=sv,score=50001,sid=c.sid))[1]["ok"])
+        self.assertTrue(c.run("enter")["ok"])
+        self.assertTrue(c.permit()["ok"])
+
     def test_legacy_and_wipe(self):
         before=s._save_of(101)
         for _ in range(2):
@@ -410,7 +447,7 @@ class Integration(unittest.TestCase):
         self.assertFalse(other.run("enter")["ok"])
 
     def test_all_features_off(self):
-        s.FEATURES=Settings({})
+        s.FEATURES=Settings({"OPEN_WORLD":"0"})
         self.assertTrue(s.fight_go(self.c.user,{"mode":"progress"})[1]["ok"])
         self.assertFalse(self.c.run("enter")["ok"])
         self.assertEqual(s.db.execute("SELECT COUNT(*) FROM ow_ledger").fetchone()[0],0)

@@ -8,8 +8,12 @@ const params=new URLSearchParams({auth_date:Math.floor(Date.now()/1000),user:JSO
 params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.join('=')).join('\n')).toString('hex'));
 (async()=>{
   const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',headless:true});
-  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
-  const errors=[];
+  const desktop=!!process.env.OW_DESKTOP;
+  const page=await browser.newPage({viewport:desktop?{width:1152,height:720}:{width:390,height:844},
+    hasTouch:!desktop,deviceScaleFactor:Number(process.env.OW_DPR||1)});
+  const errors=[],external=[];
+  page.on('popup',()=>external.push('popup'));
+  page.on('request',req=>{if(req.url().includes('/api/link/'))external.push(req.url());});
   page.setDefaultTimeout(18000);
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack.slice(0,480));});
   page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('Failed to load'))console.log(m.text().slice(0,260));});
@@ -22,30 +26,113 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
   });
   const click=selector=>page.locator(selector).first().click();
   const action=k=>click('[data-do="'+k+'"]');
-  const screenshot=name=>page.screenshot({path:path.join(os.tmpdir(),name+'.png')});
+  // Idle polling is slower than walking. Wait for the accepted position before releasing.
+  const walk=async(key,reached)=>{
+    if(reached(state.party))return;
+    await page.keyboard.down(key);
+    try{
+      await page.waitForResponse(async r=>r.url().endsWith('/api/world')&&r.ok()&&
+        r.request().postDataJSON().cmd==='move'&&reached((await r.json()).party),{timeout:5000});
+    }finally{await page.keyboard.up(key);}
+    await page.waitForTimeout(200);
+  };
+  const screenshot=name=>page.screenshot({path:path.join(os.tmpdir(),name+(desktop?'-pc':'')+'.png')});
+  const grid=async selector=>{
+    const [x,y]=await page.locator(selector).evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return [box.width*devicePixelRatio/el.width,box.height*devicePixelRatio/el.height];
+    });
+    console.log(selector,x,y);
+    assert.ok(x>=.99&&Math.abs(x-y)<.005&&Math.abs(x-Math.round(x))<.005);
+    return Math.round(x);
+  };
   try{
     await page.route('**/*',r=>r.request().resourceType()!=='media'&&r.request().url().startsWith('http://127.0.0.1:18763/')?r.continue():r.abort());
     await page.addInitScript(({initData,user})=>{
-      window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:'android',isVersionAtLeast:()=>false,ready(){},expand(){},onEvent(){},setHeaderColor(){},setBackgroundColor(){}}};
+      window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:'android',isVersionAtLeast:v=>v==='6.1',ready(){},expand(){},onEvent(){},setHeaderColor(){},setBackgroundColor(){},
+        BackButton:{show(){},hide(){},onClick(fn){window.testBack=fn;}},
+        openLink(){throw Error('External link');}}};
     },{initData:String(params),user});
     await page.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('#title.pixelTitle #tcv',{state:'visible',timeout:30000});
+    await grid('#tcv');await screenshot('ow-title');
     await page.locator('#ttap').click({timeout:24000,force:true});
     await click('[data-act="t-continue"]');
     await page.waitForTimeout(2100);
+    const pixels=await grid('#cv');
+    await screenshot('ow-tower');
+    if(process.env.OW_PREVIEW)await page.evaluate(()=>{
+      // Capture the game canvas only, with the synthetic test character.
+      const video=document.createElement('canvas'),g=video.getContext('2d');
+      video.width=624;video.height=1350;g.imageSmoothingEnabled=false;
+      const rec=new MediaRecorder(video.captureStream(30),{mimeType:'video/webm',videoBitsPerSecond:3600000});
+      window.preview=new Promise(done=>{
+        rec.ondataavailable=async e=>{
+          const reader=new FileReader();
+          reader.onload=()=>done(reader.result.split(',')[1]);reader.readAsDataURL(e.data);
+        };
+        let end=0;
+        function draw(now){
+          const scene=document.querySelector('#owEntrance canvas');
+          if(scene||rec.state==='recording'){
+            if(rec.state==='inactive')rec.start();
+            if(!scene&&!end)end=now+950;
+            g.drawImage(scene||document.querySelector('#owScene'),0,0,video.width,video.height);
+            if(!scene)g.drawImage(document.querySelector('#owLabels'),0,0,video.width,video.height);
+            if(end&&now>end){rec.stop();return;}
+          }
+          requestAnimationFrame(draw);
+        }
+        requestAnimationFrame(draw);
+      });
+    });
     if(await page.isVisible('[data-do=enter]'))await action('enter');else await click('#owEntry');
+    const frame=async p=>page.waitForFunction(p=>Number(document.querySelector('#owEntrance')?.style.getPropertyValue('--progress'))>=p,p);
+    await frame(.72);
+    assert.equal(await grid('#owEntrance canvas'),pixels);
+    await screenshot('ow-entrance-mobile');
+    assert.equal(await page.isVisible('#owScene'),false);
     await page.waitForSelector('#owScene',{state:'visible'});
+    if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
+      Buffer.from(await page.evaluate(()=>window.preview),'base64'));
     if(await page.isVisible('[data-do=select]')){
       await click('[data-do=select][data-value=shaman]');await action('create');
     }
     await page.waitForSelector('#owShade',{state:'hidden'});
     await page.waitForTimeout(600);
+    assert.equal(await grid('#owScene'),pixels);
+    await screenshot('ow-creators');
+    if(desktop)assert.equal(await page.isVisible('#owPad'),false);
+    await page.keyboard.press('Escape');await action('archive');
+    assert.equal(await page.locator('.owCreator canvas').count(),3);
+    assert.equal(await page.locator('.owCreator canvas').evaluateAll(nodes=>nodes.every(c=>{
+      const data=c.getContext('2d').getImageData(0,0,32,32).data;
+      return data.filter((v,i)=>i%4===3&&v>0).length>300;
+    })),true);
+    await screenshot('ow-archive');await action('close');
+    await walk('d',p=>p.x>=501);
+    await page.keyboard.press('e');
+    await page.getByText('Лира · Летописец',{exact:true}).waitFor();
+    await action('close');
+    await walk('a',p=>p.x<=483);
+    if(process.env.ENERGY_PHASE==='off'){
+      assert.equal(await page.isVisible('#owGauge'),false);
+      assert.equal(state.energy,null);
+      await page.evaluate(()=>window.testBack());
+      await page.waitForSelector('#ow',{state:'hidden'});
+      assert.equal(page.url(),'http://127.0.0.1:18763/');
+      assert.deepEqual(external,[]);
+      assert.deepEqual(errors,[]);
+      console.log('PASS in-app entrance with cooldowns');
+      return;
+    }
     await screenshot('ow-mobile');
     await page.keyboard.press('Tab');await page.waitForTimeout(500);
     assert.equal(state.party.active,1);
     await page.keyboard.press('i');await action('train');await page.waitForTimeout(400);
     assert.equal(state.party.heroes[1].power,1);
     await action('close');
-    await page.keyboard.down('w');await page.waitForTimeout(470);await page.keyboard.up('w');
+    await walk('w',p=>p.y<=324);
     await click('#owUse');await page.getByText('Летопись Башни',{exact:true}).first().waitFor();
     await action('period');await action('close');
     const pad=await page.locator('#owPad').boundingBox();
@@ -57,15 +144,17 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     await touch('touchStart',pts);await page.waitForTimeout(600);await touch('touchEnd',[]);
     await page.waitForTimeout(300);assert.ok(state.party.y>y);
     await click('#owGauge');await action('quote');await action('buy');await page.waitForTimeout(350);
-    assert.match(await page.locator('.paper').innerText(),/11 ★/);
+    assert.match(await page.locator('.paper').innerText(),/Баланс · 11\s+★/);
     await action('close');await page.setViewportSize({width:1152,height:720});
+    await walk('d',p=>p.x>=500);
     await page.waitForTimeout(400);await screenshot('ow-desktop');
     await page.route('**/api/world',r=>r.abort(),{times:1});
     await page.getByText('Связь прервалась',{exact:false}).waitFor();
     await page.getByText('Связь восстановлена',{exact:false}).waitFor();
     const before=state.energy.value;
     const mob=state.mobs.find(m=>m.id===1);
-    const scale=3;
+    await grid('#owScene');
+    const scale=await page.locator('#owScene').evaluate(el=>Number(el.dataset.pixel));
     await page.mouse.click(576+(mob.x-state.party.x)*scale,360+(mob.y-state.party.y)*scale);
     await page.waitForTimeout(800);
     assert.ok(state.mobs[1].hp<mob.maximum);
@@ -73,6 +162,32 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     await page.keyboard.press('m');await page.locator('.paper canvas').waitFor();
     await action('close');
     await page.keyboard.press('Escape');await action('exit');await page.waitForSelector('#ow',{state:'hidden'});
+    await click('[data-tab=path]');
+    await click('[data-act=ow-enter]');
+    await frame(.37);
+    await grid('#owEntrance canvas');
+    await page.mouse.move(840,345);
+    await frame(.76);
+    await screenshot('ow-entrance-desktop');
+    await click('#owEntrance button');
+    await page.waitForSelector('#owScene',{state:'visible'});
+    await page.evaluate(()=>window.testBack());
+    await page.waitForSelector('#ow',{state:'hidden'});
+    await click('[data-tab=tower]');
+    await click('#owEntry');
+    await frame(.08);
+    await page.mouse.move(400,200);await page.mouse.down();
+    await page.waitForSelector('#owScene',{state:'visible',timeout:3300});
+    await page.mouse.up();
+    await page.evaluate(()=>window.testBack());
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await click('#owEntry');
+    await page.waitForSelector('#owScene',{state:'visible',timeout:3000});
+    assert.equal(await page.locator('#owEntrance').count(),0);
+    await page.evaluate(()=>window.testBack());
+    await click('[data-tab=tower]');
+    assert.equal(page.url(),'http://127.0.0.1:18763/');
+    assert.deepEqual(external,[]);
     const next=page.waitForResponse(r=>r.url().endsWith('/api/fight/go'));
     await click('#btnAuto');
     const permit=await (await next).json();

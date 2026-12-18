@@ -9,6 +9,8 @@ from http.server import ThreadingHTTPServer
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 os.environ.update(DB_PATH=":memory:", BOT_TOKEN="local-only", OPEN_WORLD="1", ENERGY_PHASE="full",
                   ENERGY_SALE="1", ENERGY_CONVERT="1", ADMIN_IDS="1")
+if "--cooldown" in sys.argv:
+    os.environ.update(ENERGY_PHASE="off", ENERGY_SALE="0", ENERGY_CONVERT="0")
 import server as s
 
 s.tg = lambda *a, **k: {"ok":False}

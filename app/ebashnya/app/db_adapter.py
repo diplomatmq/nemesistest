@@ -349,6 +349,9 @@ class PostgreSQLAdapter:
                 cursor.execute(pg_query)
             return PostgreSQLCursor(cursor, conn)
         except psycopg2.errors.UndefinedTable as e:
+            if "ow_" in query:
+                conn.rollback()
+                raise
             # Table doesn't exist yet - return empty result for PRAGMA queries
             conn.rollback()
             log.info(f"Table doesn't exist yet (expected on first run): {e}")

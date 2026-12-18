@@ -1,3 +1,64 @@
+// One logical pixel occupies an integer number of device pixels in both modes.
+// The Tower's desktop column is transformed, while the world fills the viewport.
+window.EmberPixels = (() => {
+  const dpr=()=>window.devicePixelRatio||1;
+  const fit=(maxScale,layout=1)=>Math.max(1,Math.floor(maxScale*layout*dpr()+1e-5))/(layout*dpr());
+  let room;
+  function tower(maxScale){
+    const layout=window.__deskK||1;
+    const scale=fit(maxScale,layout);
+    room={w:innerWidth,h:innerHeight,dpr:dpr(),unit:scale*layout};
+    return scale;
+  }
+  function unit(){
+    return room&&room.w===innerWidth&&room.h===innerHeight&&room.dpr===dpr()
+      ?room.unit:fit(Math.min(6,innerWidth/164,innerHeight/300));
+  }
+  function viewport(canvas,container=null){
+    const zoom=unit()/(container?(window.__deskK||1):1);
+    const w=Math.ceil((container?.clientWidth||innerWidth)/zoom),h=Math.ceil((container?.clientHeight||innerHeight)/zoom);
+    if(canvas.width!==w||canvas.height!==h||canvas.dataset.pixel!==String(zoom)){
+      canvas.width=w;canvas.height=h;
+      canvas.style.width=w*zoom+'px';canvas.style.height=h*zoom+'px';
+      canvas.dataset.pixel=zoom;
+      canvas.getContext('2d').imageSmoothingEnabled=false;
+    }
+    return zoom;
+  }
+  function arena(V){
+    const cv=V.cv;
+    viewport(cv,cv.parentElement);
+    V.dpr=cv.width/cv.getBoundingClientRect().width;
+    V.q=cv.getContext('2d');
+    V.q.imageSmoothingEnabled=false;
+  }
+  // Sample the original title and its poster on the game grid. Never scale the UI text.
+  function title(canvas,active){
+    let time=-1,previous;
+    function render(){
+      if(!active())return;
+      const video=document.getElementById('tvid'),poster=document.getElementById('tpost');
+      const src=video?.videoWidth&&video.readyState>=2?video:poster;
+      if(src&&(src.videoWidth||src.naturalWidth)){
+        const key=[canvas.parentElement.clientWidth,canvas.parentElement.clientHeight,unit(),window.__deskK].join('/');
+        if(previous!==key||time!==src.currentTime){
+          viewport(canvas,canvas.parentElement);
+          const w=canvas.width,h=canvas.height,g=canvas.getContext('2d');
+          const ratio=(src.videoWidth||src.naturalWidth)/(src.videoHeight||src.naturalHeight);
+          const dw=Math.min(w,Math.round(h*ratio)),dh=Math.round(dw/ratio);
+          g.fillStyle='#100c19';g.fillRect(0,0,w,h);
+          g.drawImage(src,Math.floor((w-dw)/2),0,dw,dh);
+          canvas.hidden=false;canvas.parentElement.classList.add('pixelTitle');
+          previous=key;time=src.currentTime;
+        }
+      }
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+  }
+  return {tower,fit,unit,viewport,arena,title};
+})();
+
 // The same logical pixel and foot anchor as the tower's massacre arena.
 window.worldLand = function(map, art) {
   const c=document.createElement('canvas'), q=c.getContext('2d'), R=art.rng(1782);

@@ -28,10 +28,10 @@ MAP = dict(width=960, height=720, blocks=[
     [408, 532, 106, 52, "wall"], [750, 105, 81, 52, "wall"],
     [124, 165, 72, 39, "wall"], [800, 535, 84, 60, "lake"]],
     places=[
-        [466, 308, "board", "Летопись Башни"], [399, 322, "elder", "Хранитель"],
-        [573, 306, "smith", "Мирон"], [468, 184, "gate", "Арка"],
+        [466, 308, "board", "Летопись Башни"], [411, 322, "elder", "Ивар"],
+        [548, 306, "smith", "Мирон"], [468, 184, "gate", "Арка"],
         [178, 266, "cache", "Тайник"], [548, 596, "cache", "Тайник"],
-        [854, 168, "vault", "Зеркальный зал"]])
+        [854, 168, "vault", "Зеркальный зал"], [529, 365, "scribe", "Лира"]])
 SPAWNS = [
     (380, 404, "slime", "mob"), (557, 401, "rat", "mob"), (654, 317, "skeleton", "mob"),
     (293, 260, "goblin", "mob"), (478, 480, "spider", "mob"), (312, 511, "orc", "champion"),
@@ -370,6 +370,9 @@ def run(server, user, b, cfg):
             out["events"] = [dict(json.loads(data), moment=t) for t,data in events]
         elif kind=="elder":
             hero["hp"] = stats(hero)["maxhp"]
+        elif kind=="scribe":
+            # Reading the archive never claims a cache, consumes items or charges energy.
+            out["decoded"] = sum(bool(found) for found in p["found"])
         elif kind=="smith":
             check(rows and rows[1]["done"], "project")
             check(p["bag"][2] >= 2 and hero["gear"][0] < 10, "materials")

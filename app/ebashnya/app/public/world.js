@@ -44,7 +44,7 @@
     const el=id('owNote');el.hidden=false;el.textContent=t;clearTimeout(noticeTimer);
     noticeTimer=setTimeout(()=>el.hidden=true,2300);
   }
-  function stop(){keys={};held=false;dx=dy=0;stick=null;id('owKnob').style.transform='';}
+  function stop(){keys={};binding=null;held=false;dx=dy=0;stick=null;id('owKnob').style.transform='';}
   function panel(title,html){
     stop();root.hidden=shade.hidden=false;
     root.style.setProperty('--unit',EmberPixels.unit()+'px');
@@ -52,7 +52,11 @@
     paintPanel();
     paper.scrollTop=0;
   }
-  function close(){shade.hidden=true;root.hidden=!ui.active;}
+  function close(){
+    binding=null;
+    if(shade.contains(document.activeElement))document.activeElement.blur();
+    shade.hidden=true;root.hidden=!ui.active;
+  }
   const money=n=>Math.ceil(n/60)+' мин';
   function balance(){
     const elapsed=(performance.now()-powerTime)/1000;
@@ -124,7 +128,7 @@
     if(id('owSwap').innerHTML!==portrait)id('owSwap').innerHTML=portrait;
     const spot=closest(),use=id('owUse');
     use.hidden=distance(spot)>42;
-    use.textContent='E · '+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
+    use.textContent=(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
   }
   function send(cmd,params={}){
     const tag=generation;
@@ -146,7 +150,7 @@
     });
     return queue;
   }
-  function fullscreen(){EmberFS.set(true,note);}
+  function fullscreen(){EmberFS.set(!EmberFS.active(),note);}
   function retry(message){
     panel('Открытый мир','<p>'+escape(message)+'</p>'+btn('enter','Повторить','',true)+btn('close','Назад'));
   }
@@ -157,13 +161,18 @@
   }
   ui.enter=async()=>{
     if(entering||ui.active)return;
-    EmberFS.retry();
     if(!art.ready())return busyPanel();
     entering=ui.pending=true;close();root.hidden=false;id('owLoading').hidden=false;
     try{
       if(!(await art.flush()))return retry('Не удалось синхронизировать героя с сервером. Проверь соединение и повтори вход.');
       if(!art.ready())return busyPanel();
-      const r=await EmberNet.world({cmd:'enter'});
+      let r=await EmberNet.world({cmd:'enter'});
+      // A background upload may still be in flight when the gate is pressed.
+      if(r.reason==='locked'&&art.cleared()>=50&&r.cleared<50){
+        if(!await art.flush(true))return retry('Не удалось подтвердить пройденные этажи. Повтори синхронизацию.');
+        if(!art.ready())return busyPanel();
+        r=await EmberNet.world({cmd:'enter'});
+      }
       if(!r.ok){
         if(r.reason==='locked'){
           const hint=r.cleared>=50?'Сервер пока не подтвердил победу над боссом 50-го этажа.':
@@ -173,7 +182,7 @@
         return retry(msg[r.reason]||'Сервер не разрешил вход.');
       }
       offline=false;generation++;ui.active=true;seq=0;announced=true;
-      apply(r);art.nav();
+      apply(r);art.nav();EmberFS.enterWorld(note);
       id('owLoading').hidden=true;
       await window.worldEntrance?.(root,art,hero().cls);
       if(!ui.active)return;
@@ -198,14 +207,14 @@
     if(ui.active&&party)EmberNet.world({cmd:'leave',token:party.token,seq:++seq}).catch(()=>{});
     stop();generation++;ui.active=false;party=game=land=null;
     clearTimeout(timer);cancelAnimationFrame(drawId);close();id('owStage').hidden=true;
-    art.nav();ui.sync();
+    EmberFS.leaveWorld();art.nav();ui.sync();
   }
   async function tick(){
     const tag=generation;
     if(!document.hidden){
-      const x=dx+(keys.KeyD?1:0)-(keys.KeyA?1:0),y=dy+(keys.KeyS?1:0)-(keys.KeyW?1:0);
+      const x=dx+(keys.right?1:0)-(keys.left?1:0),y=dy+(keys.down?1:0)-(keys.up?1:0);
       await send('move',{x:Math.min(1,Math.max(-1,x)),y:Math.min(1,Math.max(-1,y))});
-      if(held&&ui.active&&shade.hidden)attack(0);
+      if((held||keys.attack)&&ui.active&&shade.hidden)attack(0);
     }
     if(ui.active&&tag===generation)timer=setTimeout(tick,offline?1100:dx||dy||Object.keys(keys).length||held?145:420);
   }
@@ -257,9 +266,91 @@
     else if(r.place==='scribe')panel('Древние создатели',creatorCard('scribe')+'Расшифровано записей · '+r.decoded+' / '+game.book.length+'<br>'+btn('archive','Открыть архив','',true));
     else {close();note(r.place==='smith'?'Оружие закалено':r.place==='gate'?'Карта глубин · +40 золота и опыта':'Находка в Архиве Создателей');}
   }
+  // Physical codes keep the same layout when the player switches between RU and EN.
+  const keyStore='ember.ow.keys.v1';
+  const defaults={up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',attack:'Space',swap:'Tab',
+    skill1:'Digit1',skill2:'Digit2',skill3:'Digit3',skill4:'Digit4',use:'KeyE',bag:'KeyI',map:'KeyM',menu:'Escape'};
+  const names={up:'Вверх',down:'Вниз',left:'Влево',right:'Вправо',attack:'Атака',swap:'Смена героя',
+    skill1:'Навык 1',skill2:'Навык 2',skill3:'Навык 3',skill4:'Навык 4',use:'Действие',bag:'Герои',map:'Карта',menu:'Меню'};
+  const keyNames={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Пробел',Escape:'Esc',
+    ShiftLeft:'L Shift',ShiftRight:'R Shift',Backquote:'~',Minus:'−',Equal:'=',BracketLeft:'[',BracketRight:']',
+    Semicolon:';',Quote:"'",Comma:',',Period:'.',Slash:'/',Backslash:'\\',Backspace:'⌫',NumpadAdd:'Num +',NumpadSubtract:'Num −'};
+  const validKey=k=>typeof k==='string'&&(Object.hasOwn(keyNames,k)||/^(Key[A-Z]|Digit[0-9]|Numpad[0-9]|Tab|Enter|Home|End|PageUp|PageDown|Insert|Delete)$/.test(k));
+  const keyLabel=k=>keyNames[k]||k.replace(/^(Key|Digit)/,'').replace('Numpad','Num ');
+  const actions=Object.keys(defaults);
+  let bindings={...defaults},binding=null;
+  try{
+    const saved=JSON.parse(localStorage.getItem(keyStore));
+    if(saved&&actions.every(a=>validKey(saved[a])&&(a==='menu'||saved[a]!=='Escape'))&&
+      new Set(actions.map(a=>saved[a])).size===actions.length)
+      bindings=Object.fromEntries(actions.map(a=>[a,saved[a]]));
+  }catch{}
+  const actionFor=code=>actions.find(a=>bindings[a]===code);
+  function refreshHints(){
+    if(!EmberFS.desktop())return;
+    for(const [idName,action] of [['owHero','bag'],['owMenu','menu'],['owSwap','swap']])
+      id(idName).title=names[action]+' · '+keyLabel(bindings[action]);
+    id('owSpells').querySelectorAll('button').forEach((el,i)=>{
+      const key=keyLabel(bindings[i?'skill'+i:'attack']);
+      el.dataset.key=key;el.title=i?key:'ЛКМ или '+key;
+    });
+  }
+  function controls(message='Выбери действие и нажми новую клавишу.'){
+    const rows=actions.map(a=>'<button type="button" data-do="bind" data-value="'+a+'"><span>'+names[a]+'</span><kbd>'+
+      escape(keyLabel(bindings[a]))+'</kbd></button>').join('');
+    panel('Управление', '<div class="owLayouts">'+btn('preset','WASD','wasd')+btn('preset','Стрелки','arrows')+
+      '</div><p id="owBindPrompt" role="status">'+escape(message)+'</p><div class="owBindings">'+rows+'</div>'+
+      '<p>ЛКМ тоже атакует. Занятые клавиши меняются местами. Настройки сохраняются на этом устройстве.</p>'+
+      btn('menu','Готово','',true)+btn('preset','Сбросить','default'));
+  }
+  function saveKeys(message){
+    try{localStorage.setItem(keyStore,JSON.stringify(bindings));}
+    catch{message='Память недоступна. Настройки действуют до перезапуска.';}
+    refreshHints();controls(message);
+  }
+  function preset(layout){
+    if(layout==='default'){
+      bindings={...defaults};
+      return saveKeys('Восстановлено стандартное управление.');
+    }
+    const arrows={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'};
+    for(const a of Object.keys(arrows)){
+      const code=layout==='arrows'?arrows[a]:defaults[a],other=actionFor(code);
+      if(other)bindings[other]=bindings[a];
+      bindings[a]=code;
+    }
+    saveKeys(layout==='arrows'?'Выбрано движение стрелками.':'Выбрано движение WASD.');
+  }
+  function capture(a){
+    if(!actions.includes(a))return;
+    binding=a===binding?null:a;
+    for(const b of paper.querySelectorAll('[data-do=bind]'))b.setAttribute('aria-pressed',String(b.dataset.value===binding));
+    id('owBindPrompt').textContent=binding?names[a]+' · нажми клавишу или Esc для отмены.':'Назначение отменено.';
+  }
+  function rebind(code){
+    if(code==='Escape')return capture(binding);
+    if(!validKey(code)){
+      id('owBindPrompt').textContent='Выбери букву, цифру, стрелку или другую игровую клавишу.';
+      return;
+    }
+    const a=binding,other=actionFor(code);
+    if(other&&bindings[a]==='Escape'){
+      id('owBindPrompt').textContent='Для меню выбери свободную клавишу. Esc зарезервирован для выхода.';
+      return;
+    }
+    if(other)bindings[other]=bindings[a];
+    bindings[a]=code;
+    const hint=k=>names[k]+' — '+keyLabel(bindings[k]);
+    saveKeys(hint(a)+(other&&other!==a?' · '+hint(other):''));
+  }
   function menu(){
-    panel('Долина Создателей',btn('bag','Герои · I')+btn('map','Карта · M')+btn('archive','Архив Создателей')+btn('projects','Проекты клана')+btn('fs','Полный экран')+
-      '<p>WASD · движение, ЛКМ · удар, 1–4 · навыки, Tab · смена, E · действие. На телефоне удерживай атаку для серии по ближайшей цели.</p><input id="owSay" maxlength="60" placeholder="Сказать рядом">'+btn('say','Сказать')+
+    const pc=EmberFS.desktop(),shortcut=a=>names[a]+(pc?' · '+escape(keyLabel(bindings[a])):'');
+    const info=pc?['up','left','down','right'].map(a=>escape(keyLabel(bindings[a]))).join(' ')+' · движение, ЛКМ · удар, '+
+      escape(keyLabel(bindings.use))+' · действие.':'Удерживай атаку для серии по ближайшей цели.';
+    panel('Долина Создателей',btn('bag',shortcut('bag'))+btn('map',shortcut('map'))+btn('archive','Архив Создателей')+
+      btn('projects','Проекты клана')+(pc?btn('controls','Управление','',true):'')+
+      btn('fs',EmberFS.active()?'Выйти из полного экрана':'Полный экран')+
+      '<p>'+info+'</p><input id="owSay" maxlength="60" placeholder="Сказать рядом">'+btn('say','Сказать')+
       '<article>'+btn('exit','Вернуться в Башню','',true)+'</article>');
   }
   function minimap(){
@@ -276,6 +367,7 @@
     const k=button.dataset.do,v=button.dataset.value;
     const actions={close,enter:ui.enter,exit:leave,
       tower:()=>{close();art.tower();},stopAuto:()=>{art.stopAuto();ui.enter();},
+      controls:()=>controls(),bind:()=>capture(v),preset:()=>preset(v),
       choose,bag:inventory,archive,projects,menu,fs:fullscreen,map:minimap,swap,use:()=>interact(),shop:ui.shop,
       confirmUse:()=>{if(+v===closest().i)interact('yes');},period:()=>interact(v),
       say:()=>{send('say',{text:id('owSay').value});close();},
@@ -300,7 +392,7 @@
     const valid=game.mobs.filter(m=>m.hp>0&&distance(m)<=hero().reach+(skill===2?30:0));
     const score=m=>aim?Math.hypot(m.x-aim.x,m.y-aim.y):distance(m);
     const target=valid.sort((a,b)=>score(a)-score(b))[0];
-    if(!target){if(!held||skill)note(msg.range);return;}
+    if(!target){if(!(held||keys.attack)||skill)note(msg.range);return;}
     face=target.x>=party.x?1:-1;
     send('hit',{mob:target.id,skill}).then(r=>{if(r){swing=performance.now();actor.target=target;actor.hit=r.damage;actor.special=skill;}});
   }
@@ -393,15 +485,27 @@
     });
   }
   function control(e){
-    if(entering)return;
-    if(!ui.active)return;
-    if(e.target.tagName==='INPUT'&&e.code!=='Escape')return;
-    if(!shade.hidden&&e.code!=='Escape')return;
-    const action={Tab:swap,KeyE:()=>interact(),KeyI:inventory,KeyM:minimap,Escape:()=>shade.hidden?menu():close()}[e.code];
-    if(!action&&!/^Digit[1-4]$|^Key[WASD]$/.test(e.code))return;
+    if(entering||!ui.active||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+    const code=e.code;
+    if(binding){
+      e.preventDefault();e.stopImmediatePropagation();
+      if(!e.repeat)rebind(code);
+      return;
+    }
+    if(!shade.hidden&&e.target.tagName==='INPUT'&&code!=='Escape')return;
+    const a=actionFor(code);
+    const cancel=code==='Escape'&&!shade.hidden;
+    if(!cancel&&(!a||(!shade.hidden&&a!=='menu')))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(e.repeat)return;
-    if(action)action();else if(e.code.startsWith('Digit'))attack(+e.code.slice(-1));else keys[e.code]=true;
+    if(cancel||a==='menu')return shade.hidden?menu():close();
+    if(a==='swap')return swap();
+    if(a==='bag')return inventory();
+    if(a==='map')return minimap();
+    if(a==='use')return interact();
+    if(a.startsWith('skill'))return attack(Number(a.slice(-1)));
+    keys[a]=true;
+    if(a==='attack')attack(0);
   }
   ui.init=api=>{
     if(root)return;
@@ -422,7 +526,8 @@
     id('owPathEntry').onclick=e=>{e.stopPropagation();ui.enter();};
     id('owEntry').onclick=ui.enter;id('owPower').onclick=ui.shop;root.onclick=click;
     document.addEventListener('keydown',control,true);
-    window.addEventListener('keyup',e=>delete keys[e.code]);
+    window.addEventListener('keyup',e=>{delete keys[actionFor(e.code)];});
+    refreshHints();
     window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);
     const pad=id('owPad');
     pad.onpointermove=e=>{

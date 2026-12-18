@@ -69,16 +69,13 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     await page.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#title.pixelTitle #tcv',{state:'visible',timeout:30000});
     if(desktop){
-      assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
-      await page.setViewportSize({width:1366,height:768});
-      await page.waitForFunction(()=>document.querySelector('#app').offsetWidth>=1300);
-      assert.ok(await page.locator('.hud').first().evaluate(h=>h.getBoundingClientRect().top>=40));
+      assert.deepEqual(await page.evaluate(()=>window.fsCalls),[]);
     }
     await grid('#tcv');await screenshot('ow-title');
     await page.locator('#ttap').click({timeout:24000,force:true});
     await click('[data-act="t-continue"]');
     await page.waitForTimeout(2100);
-    const pixels=await grid('#cv');
+    let pixels=await grid('#cv');
     await screenshot('ow-tower');
     if(process.env.OW_PREVIEW)await page.evaluate(()=>{
       // Capture the game canvas only, with the synthetic test character.
@@ -107,6 +104,7 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     });
     if(desktop){
       if(await page.isVisible('[data-do=enter]'))await action('close');
+      assert.match(await page.locator('#roomTitle').innerText(),/53/);
       await screenshot('ow-wide');
       await click('[data-tab=path]');
       await screenshot('ow-path');
@@ -119,10 +117,16 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
       await page.route('**/api/world',r=>r.fulfill({json:{ok:false,reason:'locked',cleared:49}}),{times:1});
       await action('enter');
       await page.getByText(/49 из 50/).waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.fsCalls),[]);
       await action('tower');
       await page.waitForSelector('#owEntry',{state:'visible'});
       await click('[data-tab=path]');
       await gate.click();
+      await page.waitForFunction(()=>Telegram.WebApp.isFullscreen);
+      await page.setViewportSize({width:1366,height:768});
+      await page.waitForFunction(()=>document.querySelector('#app').offsetWidth>=1300);
+      assert.ok(await page.locator('.hud').first().evaluate(h=>h.getBoundingClientRect().top>=40));
+      pixels=await page.evaluate(()=>Math.round(EmberPixels.unit()*devicePixelRatio));
     }else if(await page.isVisible('[data-do=enter]'))await action('enter');else await click('#owEntry');
     const frame=async p=>page.waitForFunction(p=>Number(document.querySelector('#owEntrance')?.style.getPropertyValue('--progress'))>=p,p);
     await frame(.72);
@@ -139,7 +143,32 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
     await page.waitForTimeout(600);
     assert.equal(await grid('#owScene'),pixels);
     await screenshot('ow-creators');
-    if(desktop)assert.equal(await page.isVisible('#owPad'),false);
+    if(desktop){
+      assert.equal(await page.isVisible('#owPad'),false);
+      assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
+      await page.keyboard.press('Escape');await action('controls');
+      const bind=a=>click('[data-do=bind][data-value='+a+']');
+      const stored=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('ember.ow.keys.v1')));
+      await click('[data-do=preset][data-value=arrows]');
+      assert.equal((await stored()).up,'ArrowUp');
+      await bind('use');await page.keyboard.press('i');
+      assert.equal((await stored()).bag,'KeyE');
+      await bind('use');await page.keyboard.press('Escape');
+      assert.equal((await stored()).use,'KeyI');
+      await bind('use');await page.keyboard.press('f');
+      await bind('map');await page.keyboard.press('g');
+      await bind('attack');await page.keyboard.press('q');
+      assert.equal(await page.locator('#owSpells button').first().getAttribute('data-key'),'Q');
+      await screenshot('ow-keys');
+      await click('#owShade [data-do=menu]');
+      await page.locator('#owSay').fill('тест');
+      await page.keyboard.press('g');
+      assert.equal(await page.locator('#owSay').inputValue(),'тестg');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('g');
+      await page.getByText('Карта долины',{exact:true}).waitFor();
+      await action('close');
+    }
     await page.keyboard.press('Escape');await action('archive');
     assert.equal(await page.locator('.owCreator canvas').count(),3);
     assert.equal(await page.locator('.owCreator canvas').evaluateAll(nodes=>nodes.every(c=>{
@@ -147,26 +176,31 @@ params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.
       return data.filter((v,i)=>i%4===3&&v>0).length>300;
     })),true);
     await screenshot('ow-archive');await action('close');
-    await walk('d',p=>p.x>=501);
-    await page.keyboard.press('e');
+    await walk(desktop?'ArrowRight':'d',p=>p.x>=501);
+    await page.keyboard.press(desktop?'f':'e');
     await page.getByText('Лира · Летописец',{exact:true}).waitFor();
     await action('close');
-    await walk('a',p=>p.x<=483);
+    await walk(desktop?'ArrowLeft':'a',p=>p.x<=483);
+    if(desktop){
+      await page.keyboard.press('Escape');await action('controls');
+      await click('[data-do=preset][data-value=default]');
+      await action('close');
+    }
     if(process.env.ENERGY_PHASE==='off'){
       assert.equal(await page.isVisible('#owGauge'),false);
       assert.equal(state.energy,null);
       await page.evaluate(()=>window.testBack());
       await page.waitForSelector('#ow',{state:'hidden'});
       if(desktop){
-        assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request']);
+        assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request','exit']);
+        await page.setViewportSize({width:470,height:737});
         await click('#btnGear');
         const toggle=page.locator('[data-act=fullscr]:visible');
         await toggle.click();
-        assert.equal(await toggle.textContent(),'Выключен');
-        assert.equal(await page.evaluate(()=>localStorage.getItem('ember.fs')),'0');
-        await toggle.click();
         assert.equal(await toggle.textContent(),'Включён');
-        assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request','exit','request']);
+        await toggle.click();
+        assert.equal(await toggle.textContent(),'Выключен');
+        assert.deepEqual(await page.evaluate(()=>window.fsCalls),['request','exit','request','exit']);
       }
       assert.equal(page.url(),'http://127.0.0.1:18763/');
       assert.deepEqual(external,[]);

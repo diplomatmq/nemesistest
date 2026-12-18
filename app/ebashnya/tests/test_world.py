@@ -117,6 +117,37 @@ class Integration(unittest.TestCase):
             self.assertTrue(c.run("enter")["ok"])
             self.assertFalse(c.run("status")["intro"])
 
+    def test_room_53_legacy_snapshot_only(self):
+        s.db.execute("DELETE FROM kv WHERE k='ow:legacy_rooms:451'")
+        old, before = Client(531, 47), Client(532, 49)
+        def set_room(c, room):
+            sv = s._save_of(c.uid)
+            sv.update(room=room)
+            s.db.execute("UPDATE saves SET data=? WHERE uid=?", (json.dumps(sv), c.uid))
+            s.db.commit()
+            return sv
+        original = set_room(old, 53)
+        set_room(before, 50)
+        ow.backfill(s.db)
+        self.assertEqual(s._save_of(old.uid), original)
+        self.assertTrue(old.run("enter")["intro"])
+        self.assertEqual(before.run("enter")["reason"], "locked")
+        # A client cannot obtain the migration by changing room after the update.
+        set_room(before, 53)
+        ow.backfill(s.db)
+        self.assertEqual(before.run("enter")["reason"], "locked")
+        self.assertFalse(old.run("status")["intro"])
+
+    def test_record_without_boss_counter(self):
+        c = Client(533, 52)
+        sv = s._save_of(c.uid)
+        sv["st"].pop("bosses")
+        sv["room"] = 53
+        s.db.execute("DELETE FROM ow_passport WHERE uid=?", (c.uid,))
+        s.db.execute("UPDATE saves SET data=? WHERE uid=?", (json.dumps(sv),c.uid))
+        s.db.commit()
+        self.assertTrue(c.run("enter")["ok"])
+
     def test_unlock_accepted_save(self):
         c=Client(222,49)
         sv=s._save_of(222)

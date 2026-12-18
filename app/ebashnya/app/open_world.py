@@ -42,13 +42,18 @@ MONSTERS = dict(mob=(52, 6, 12), champion=(135, 10, 24), mini=(290, 12, 45), gua
 
 
 def qualified(save):
-    st = save.get("st") if isinstance(save.get("st"), dict) else {}
-    return all(type(x) is int and x >= n for x, n in (
-        (save.get("maxCleared"), 50), (st.get("wins"), 50), (st.get("bosses"), 1)))
+    # maxCleared is checked by save_put against wins and permitted progress.
+    # Older heroes do not necessarily have a complete lifetime boss counter.
+    floor = save.get("maxCleared")
+    return type(floor) in (int, float) and 50 <= floor <= 10**7 and int(floor) == floor
 
 
-def unlock(db, uid, save, now, season=None):
-    if qualified(save):
+def unlock(db, uid, save, now, season=None, *, legacy=False):
+    # v223 fixRecord could lower the record without moving the hero back.
+    # Only the pre-upgrade snapshot can use the current room as evidence.
+    past_gate = (legacy and type(save.get("room")) is int and 51 <= save["room"] <= 10**7
+                 and save.get("cls") in CLASSES and isinstance(save.get("inv"), list))
+    if qualified(save) or past_gate:
         inserted = db.execute("INSERT INTO ow_passport(uid,unlocked) VALUES(?,?) ON CONFLICT(uid) DO NOTHING", (uid, now))
         if inserted.rowcount and season is not None:
             event(db, now, season, "Открыт путь за пределы Башни",
@@ -57,6 +62,8 @@ def unlock(db, uid, save, now, season=None):
 
 def backfill(db):
     now = time.time()
+    migration = "ow:legacy_rooms:451"
+    legacy = not db.execute("SELECT v FROM kv WHERE k=?", (migration,)).fetchone()
     cursor = 0
     while True:
         rows = db.execute("SELECT uid,data FROM saves WHERE uid>? ORDER BY uid LIMIT 250", (cursor,)).fetchall()
@@ -68,7 +75,9 @@ def backfill(db):
             except (TypeError, ValueError):
                 continue
             if isinstance(sv, dict):
-                unlock(db, cursor, sv, now)
+                unlock(db, cursor, sv, now, legacy=legacy)
+    if legacy:
+        db.execute("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING", (migration, str(now)))
     db.commit()
 
 

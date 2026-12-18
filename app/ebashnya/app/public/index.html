@@ -3421,17 +3421,28 @@ window.EmberFS=(()=>{
   const browser=()=>!!tg&&desktop()&&document.fullscreenEnabled&&!!html.requestFullscreen;
   const active=()=>!!(tg?.isFullscreen||document.fullscreenElement);
   let failed=false,auto=false,askedAt=0,report=null;
+  let worldOwnsScreen=false,restoreWindow=false;
   function apply(){
     const fs=!!tg?.isFullscreen,a=tg?.safeAreaInset||{},b=tg?.contentSafeAreaInset||{};
     const top=(a.top||0)+(b.top||0),bottom=(a.bottom||0)+(b.bottom||0);
     html.style.setProperty('--fs-top',!fs?'0px':top?top+'px':'calc(env(safe-area-inset-top,0px) + 52px)');
     html.style.setProperty('--fs-bottom',fs?bottom+'px':'0px');
     html.classList.toggle('tg-fs',fs);
+    const toggle=document.querySelector('#ow [data-do=fs]');
+    if(toggle)toggle.textContent=active()?'Выйти из полного экрана':'Полный экран';
     for(const el of document.querySelectorAll('[data-act=fullscr]'))el.textContent=active()?'Включён':'Выключен';
   }
-  function changed(){apply();auto=false;report=null;askedAt=0;}
+  function exit(){
+    if(document.fullscreenElement)document.exitFullscreen().catch(denied);
+    if(tg?.isFullscreen)try{tg.exitFullscreen();}catch{denied();}
+  }
+  function changed(){
+    apply();auto=false;report=null;askedAt=0;
+    // The host may acknowledge the request after the player has already left.
+    if(restoreWindow&&active()){restoreWindow=false;exit();}
+  }
   function denied(){
-    failed=true;
+    failed=true;askedAt=0;restoreWindow=false;
     const warn=report;report=null;
     warn?.('Telegram не разрешил полный экран. Игра займёт всё доступное окно.');
   }
@@ -3442,7 +3453,7 @@ window.EmberFS=(()=>{
       try{askedAt=Date.now();tg.requestFullscreen();return;}catch{failed=true;}
     }
     if(gesture&&browser()){
-      try{html.requestFullscreen().catch(denied);return;}catch{}
+      try{askedAt=Date.now();html.requestFullscreen().catch(denied);return;}catch{}
     }
     if(gesture)denied();
   }
@@ -3455,17 +3466,32 @@ window.EmberFS=(()=>{
   function retry(){if(auto&&!active())request(true);}
   return {active,mobile,desktop,retry,ok:()=>native()||browser(),
     start(enabled){
-      try{if(!enabled&&tg?.isFullscreen&&localStorage.getItem('ember.fs')==='0')tg.exitFullscreen();}catch{}
+      if(desktop()){
+        if(tg?.isFullscreen)exit();
+        apply();return;
+      }
+      try{if(!enabled&&tg?.isFullscreen&&localStorage.getItem('ember.fs')==='0')exit();}catch{}
       apply();auto=enabled&&!!tg&&!active();
       if(!auto)return;
       request(false);
       document.addEventListener('click',retry,{capture:true,once:true});
     },
+    enterWorld(warn){
+      if(!desktop()){retry();return;}
+      restoreWindow=false;
+      worldOwnsScreen=!active();
+      if(worldOwnsScreen)this.set(true,warn);
+    },
+    leaveWorld(){
+      if(!worldOwnsScreen)return;
+      worldOwnsScreen=false;report=null;
+      restoreWindow=!active()&&!!askedAt;
+      if(active())exit();
+    },
     set(on,warn=window.__emberToast){
-      auto=false;report=warn;askedAt=0;
+      auto=false;report=warn;askedAt=0;restoreWindow=false;
       if(on){request(true);return;}
-      if(document.fullscreenElement)document.exitFullscreen().catch(denied);
-      if(tg?.isFullscreen)tg.exitFullscreen();
+      exit();
     }};
 })();
 </script>
@@ -8929,7 +8955,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='450';
+const APP_VER='451';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -13830,7 +13856,7 @@ document.addEventListener('click',ev=>{
     case'frmax':farmRoom=S.maxCleared;openModal(farmModal.body());farmBind();break;
     case'farmgo':{const i=$('frIn');if(i)farmRoom=Math.min(S.maxCleared,Math.max(1,Math.floor(+i.value||farmRoom)));}closeModal();if(AUTO.on)AUTO.farm=farmRoom;if(tab!=='tower')setTab('tower');startFight('farm',farmRoom);break;
     case'fullscr':{if(!window.EmberFS||!EmberFS.ok()){toast(window.EmberNet&&EmberNet.tg?'Полный экран появится после обновления Telegram':'Полный экран работает в Telegram',null);break;}
-      const fsv=!EmberFS.active();try{localStorage.setItem('ember.fs',fsv?'1':'0');}catch(e){}EmberFS.set(fsv);break;}
+      const fsv=!EmberFS.active();try{if(!EmberFS.desktop())localStorage.setItem('ember.fs',fsv?'1':'0');}catch(e){}EmberFS.set(fsv);break;}
     case'sound':S.sound=!S.sound;SFX.on=S.sound;el.textContent=S.sound?'Включён':'Выключен';persist();break;
     case'terms':{ev.preventDefault();const u=(window.EMBER_TERMS||(location.origin+'/terms'));try{const W=window.Telegram&&Telegram.WebApp;if(W&&W.openLink&&W.initData)W.openLink(u);else window.open(u,'_blank');}catch(e){window.open(u,'_blank');}break;}
     case'theme':{try{localStorage.setItem('ember.theme',THEME==='old'?'stone':'old');}catch(e){}try{save&&save();}catch(e){}setTimeout(()=>location.reload(),60);break;}
@@ -13944,7 +13970,7 @@ async function noticePost(text,hours){const W=window.Telegram&&window.Telegram.W
     if(!r.ok)throw r.status;done();const m=text?`✓ Показано всем ${nHours(hours)}, до ${until()}`:'✓ Объявление убрано';noticeStat(m,true);toast(m,UI.check);SFX.play('buff');noticeText=text;showNotice();}catch(e){done();noticeStat('✗ Сервер не принял объявление ('+e+')',false);toast('Сервер не принял объявление ('+e+')',null);}}
 window.__emberToast=m=>toast(m,null);
 function fsOn(){try{const v=localStorage.getItem('ember.fs');if(v==='1'||v==='0')return v==='1';}catch{}
-  return EmberFS.desktop()||(EmberFS.mobile()&&Math.min(screen.width,screen.height)<700);}
+  return EmberFS.mobile()&&Math.min(screen.width,screen.height)<700;}
 function start(data){
   S=(data&&data.save)||loadSave();
   SFX.on=S.sound!==false;
@@ -13986,9 +14012,9 @@ function start(data){
   if(window.EmberNet&&EmberNet.clanId)clanInvite=EmberNet.clanId();
   if(window.EmberNet&&EmberNet.duelId){duelInvite=EmberNet.duelId();duelsOpen=EmberNet.duelsOpen();friendsOpen=!!(EmberNet.friendsOpen&&EmberNet.friendsOpen());}
   if(cloudOn()&&window.OW_FLAGS&&(OW_FLAGS.world||OW_FLAGS.phase!=='off'))window.WorldUI?.init({
-    flush:async()=>{
+    cleared:()=>S.maxCleared||0, flush:async(force=false)=>{
       if(!cloudReady||CLOUD.bad||CLOUD.taken)return false;
-      if(!cloudDirty&&!saveTimer)return true;
+      if(!force&&!cloudDirty&&!saveTimer)return true;
       const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),7000);
       try{return await cloudFlush(ctl.signal);}finally{clearTimeout(timer);}
     },

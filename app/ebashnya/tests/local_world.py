@@ -24,7 +24,13 @@ sv = dict(v=1, name="Тест", level=12, xp=0, gold=200, room=51, maxCleared=50
           cdEnd=0,cdStart=0,hpAfter=None,shop=None,uid=1,sound=False,skills={},cls="knight",
           owner=u["id"],boost=0,path=None,stars=0,starsMig=1,tourDone=1,gen=1,savedAt=int(time.time()*1000))
 with s.db_lock:
-    s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(u["id"],json.dumps(sv),50050012,sv["savedAt"]))
+    if os.environ.get("OW_DESKTOP"):
+        # Emulate an old account with a corrected record, still in room 53.
+        sv.update(room=53,maxCleared=47)
+        sv["st"].update(wins=47,bosses=0)
+        s.db.execute("DELETE FROM kv WHERE k='ow:legacy_rooms:451'")
+    score = sv["st"]["wins"]*10**6 + sv["maxCleared"]*1000 + sv["level"]
+    s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(u["id"],json.dumps(sv),score,sv["savedAt"]))
     s.db.execute("UPDATE players SET stars=12,skips=2 WHERE id=?",(u["id"],))
     s.open_world.backfill(s.db)
 with ThreadingHTTPServer(("127.0.0.1",18763),s.Handler) as http:

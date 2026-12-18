@@ -70,6 +70,18 @@
 #ow .paper{position:relative;width:min(94vw,480px);max-height:calc(96dvh - var(--t) - var(--b));background:#221b2e;border:2px solid #ba8953;outline:3px solid #100c17;box-shadow:inset 0 0 0 4px #38293c,0 10px 0 #110d1b99;padding:18px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 #ow .paper h2{color:#ffda90;font:bold 20px/1.3 var(--f-disp);text-align:left;margin:0 36px 16px 0;letter-spacing:0;text-transform:none}
 #ow .paper button{margin:3px 2px}
+#ow .paper:has(.owBindings){width:min(96vw,590px)}
+#ow .owLayouts{display:flex;gap:6px}
+#ow .owLayouts button{flex:1}
+#ow .paper #owBindPrompt{color:#ffd47d;min-height:1.5em}
+#ow .owBindings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#ow .owBindings button{margin:0;display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 7px;text-align:left;background:#191524;border-color:#51425f}
+#ow .owBindings kbd{font:inherit;text-align:center;min-width:42px;padding:4px 6px;background:#40334e;color:#ffe0a6;box-shadow:inset 0 -3px #312339}
+#ow .owBindings button:hover,#ow .owBindings button:focus-visible{border-color:#b99768}
+#ow .owBindings button[aria-pressed=true]{border-color:#ffc364;background:#543126}
+#ow .owBindings button[aria-pressed=true] kbd{color:#28101a;background:#ffb551;box-shadow:inset 0 -3px #bc6332}
+#ow .spells button[data-key]::after{content:attr(data-key);display:block;font:10px/13px var(--f-ui);color:#ffd47d}
+@media(max-width:510px){#ow .owBindings{grid-template-columns:1fr}}
 #ow .paper p,#ow .paper details{margin:8px 0;color:#dac6ab;font-size:14px;overflow-wrap:anywhere}
 #ow .paper strong{color:#ffcf80}
 #ow .paper article{margin:12px 0;padding-top:10px;border-top:1px solid #58415d}

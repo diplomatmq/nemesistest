@@ -9811,7 +9811,7 @@ def tg_multipart(method, files, **params):
         return {"ok": False, "error_code": 0, "description": str(e)}
 
 def app_link(param=""):
-    return f"https://t.me/{BOT_USERNAME}/{APP_NAME}" + (f"?startapp={param}" if param else "?mode=fullscreen")
+    return f"https://t.me/{BOT_USERNAME}/{APP_NAME}" + (f"?startapp={param}" if param else "")
 
 _bot_card_fid = {}
 def bot_card_file_id(name):

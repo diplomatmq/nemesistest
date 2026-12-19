@@ -13,6 +13,7 @@ if "--cooldown" in sys.argv:
     os.environ.update(ENERGY_PHASE="off", ENERGY_SALE="0", ENERGY_CONVERT="0")
 import server as s
 
+s.open_world.regions.start=lambda uid: int(os.environ.get("OW_BIRTH",0))
 s.tg = lambda *a, **k: {"ok":False}
 s.ac_enqueue = lambda *a: None
 if "--engine" not in sys.argv:
@@ -25,6 +26,8 @@ sv = dict(v=1, name="Тест", level=12, xp=0, gold=200, room=51, maxCleared=50
           st=dict(wins=50, losses=0, kills=100, bosses=1, items=0, legend=0, goldTotal=200),
           cdEnd=0,cdStart=0,hpAfter=None,shop=None,uid=1,sound=False,skills={},cls="knight",
           owner=u["id"],boost=0,path=None,stars=0,starsMig=1,tourDone=1,gen=1,savedAt=int(time.time()*1000))
+if os.environ.get("OW_STORY"):
+    sv.update(sound=True)
 if os.environ.get("OW_GUNS"):
     sv.update(cls="pistoleer",skills=dict(pg_twin=3,pg_fan=3,pg_fuse=3,pg_drum=3),sound=True)
 with s.db_lock:
@@ -39,13 +42,18 @@ with s.db_lock:
     guest_save=dict(sv,owner=guest["id"],cls="mage",room=53,maxCleared=52,st=dict(sv["st"],wins=52,bosses=1))
     s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(guest["id"],json.dumps(guest_save),52052012,sv["savedAt"]))
     s.open_world.backfill(s.db)
+    if os.environ.get("OW_STORY"):
+        for n in range(9):
+            s.open_world.regions.award(s.db,u["id"],None,n)
+        s.db.commit()
     if os.environ.get("OW_LOADOUT"):
         # A returning player who found both drops but has yet to equip either.
         p=s.open_world.initial(sv,time.time())
         second=s.open_world.new_hero(os.environ["OW_LOADOUT"])
-        second.update(level=10,gear=[0,0],pack=[4,5],kills=24)
+        second.update(level=10,gear=[0,0],pack=[4,5],kills=24,hp=204)
         p["heroes"].append(second)
         p["active"]=1
+        p["story"]={"0":dict(done=[0,1,2,3],active={"4":0},flags=[],pin=4)}
         s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
                      (u["id"],json.dumps(p),"{}",0))
         s.db.commit()

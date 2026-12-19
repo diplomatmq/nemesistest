@@ -80,6 +80,9 @@ class Integration(unittest.TestCase):
         baseline.backup(s.db)
         s.FEATURES=Settings(ENV)
         s._rl_hits.clear()
+        self.birth=patch.object(ow.regions,"start",return_value=0)
+        self.birth.start()
+        self.addCleanup(self.birth.stop)
         self.c=Client()
 
     def tearDown(self):
@@ -198,6 +201,190 @@ class Integration(unittest.TestCase):
         self.assertEqual(r.get("reason"),"roster")
         self.assertEqual(s._save_of(c.uid)["skills"],dict(k_iai=1))
 
+    def test_tower_recruit_before_world(self):
+        c=self.c
+        c.run("status")
+        self.assertFalse(c.run("tower",rev=0,recruit="samurai")["ok"])
+        created=c.run("tower",rev=0,recruit="paladin")["sync"]
+        self.assertEqual((created["cls"],created["owSlot"],created["inv"],created["level"]),("paladin",1,[],1))
+        self.assertFalse(c.run("tower",rev=1,recruit="monk")["ok"])
+        self.assertEqual(c.run("status")["reserve"],dict(cls="samurai",level=12))
+        self.assertEqual(c.run("enter")["party"]["active"],1)
+        self.assertEqual(c.run("tower",rev=s._save_of(c.uid)["owRev"])["sync"]["cls"],"samurai")
+        self.assertEqual(c.run("enter")["sync"]["owReserve"]["cls"],"paladin")
+
+    def test_spawn_four_starts_and_ring(self):
+        self.birth.stop()
+        for n in range(4):
+            c=Client(400+n)
+            r=c.run("enter")
+            self.assertEqual((r["map"]["bio"],r["access"]),(n,[n]))
+            self.assertEqual((r["track"]["x"],r["track"]["y"]),(r["party"]["x"]-69,322))
+            self.assertEqual(c.run("enter")["party"]["home"],n)
+            c.change(x=ow.regions.village(n)*960+875,y=350)
+            self.assertEqual(c.run("use",place=ow.regions.address(ow.regions.village(n),0)+13)["reason"],"gate")
+            ow.regions.award(s.db,c.uid,None,n)
+            self.assertEqual(c.run("use",place=ow.regions.address(ow.regions.village(n),0)+13)["map"]["bio"],n+1)
+        ow.regions.award(s.db,401,None,8)
+        self.assertIn(0,ow.regions.access(s.db,401,None,1))
+
+    def test_physical_border_needs_access(self):
+        c=self.c
+        c.run("enter")
+        edge=64*ow.regions.W
+        c.change(x=edge-4,y=350,tick=time.time()-1)
+        r=c.run("move",steps=[[1,0,.2]],zone=[63,0])
+        self.assertLess(r["party"]["x"],edge)
+        ow.regions.award(s.db,c.uid,None,0)
+        s.db.commit()
+        c.change(tick=time.time()-1)
+        r=c.run("move",steps=[[1,0,.2]],zone=[63,0])
+        self.assertGreater(r["party"]["x"],edge)
+        self.assertEqual(r["map"]["bio"],1)
+        self.assertEqual({z["biome"] for z in r["map"]["zones"]},{0,1})
+
+    def test_new_props_collision(self):
+        for i in range(9):
+            z=ow.regions.settlement(ow.regions.village(i))
+            for k in ("tree","rock","house","forge","lake"):
+                a,b,w,h,_=next(v for v in z["blocks"] if v[-1]==k)
+                p=dict(x=z["i"]*960+a+w/2,y=b-6)
+                ow.regions.walk(p,0,1,1,ow.MAP)
+                self.assertLessEqual(p["y"],b-5)
+            for x,y,k,_ in z["places"]:
+                self.assertFalse(ow.regions.blocked(z,x,y),(i,x,y,k))
+            for a,b,k in [(379,280,"door"),(581,282,"forge")]:
+                self.assertFalse(ow.regions.blocked(z,a,b))
+
+    def test_story_deliver_once_and_awaken(self):
+        c=self.c
+        c.run("enter")
+        def go(n):
+            x,y,*_=ow.MAP["places"][n]
+            c.change(x=x,y=y)
+        def job(i,op):
+            return c.run("quest",op=op,id=i)
+        self.assertFalse(job(0,"take")["ok"])
+        go(1)
+        self.assertFalse(job(4,"take")["ok"])
+        self.assertTrue(job(0,"take")["ok"])
+        self.assertFalse(job(0,"finish")["ok"])
+        go(10)
+        for _ in range(2):
+            self.assertEqual(c.run("use",place=10)["track"]["n"],1)
+        self.assertFalse(job(0,"finish")["ok"])
+        go(2)
+        r=job(0,"finish")
+        self.assertEqual(r["sync"]["gold"],102)
+        self.assertFalse(job(0,"finish")["ok"])
+        self.assertTrue(job(1,"take")["ok"])
+        def credit(kind):
+            s.db.execute("INSERT INTO ow_reward(uid,encounter,payload) VALUES(?,?,?)",
+                         (c.uid,str(time.time_ns()),json.dumps([0,5,0,kind,0])))
+            s.db.commit()
+            return c.run("move",x=0,y=0)
+        for _ in range(3):
+            credit("mob")
+        self.assertTrue(job(1,"finish")["ok"])
+        self.assertTrue(job(2,"take")["ok"])
+        for n in (11,12):
+            go(n)
+            self.assertTrue(c.run("use",place=n)["ok"])
+        go(7)
+        self.assertTrue(job(2,"finish")["ok"])
+        self.assertTrue(job(3,"take")["ok"])
+        credit("champion")
+        go(1)
+        self.assertTrue(job(3,"finish")["ok"])
+        self.assertEqual(c.run("travel",destination=0,arena=True)["reason"],"ritual")
+        self.assertEqual(job(4,"take")["awakened"],[0])
+        self.assertTrue(any(m["kind"]=="lord" for m in c.run("travel",destination=0,arena=True)["mobs"]))
+        self.assertTrue(credit("lord")["track"]["state"]=="finish")
+        c.run("travel",destination=0)
+        go(1)
+        self.assertTrue(job(4,"finish")["journal"]["ending"])
+        self.assertFalse(job(4,"finish")["ok"])
+
+    def test_all_chapters_and_secrets(self):
+        p={}
+        for b in range(9):
+            j=ow.story.journal(p,b)
+            entries=ow.story.book(b)
+            self.assertEqual(len(entries),12)
+            self.assertFalse(any(ow.story.available(j,i,entries[i]) for i in range(9,12)))
+            for e in ("artisan","cache","mini","herbal","find"):
+                ow.story.record(p,b,e,14)
+            for i,q in enumerate(entries):
+                ow.story.act(p,b,i,q["start"],"take")
+                if q["kind"]=="find":
+                    for n in q["goal"]:
+                        ow.story.record(p,b,"find",n)
+                else:
+                    for _ in range(q["goal"]):
+                        ow.story.record(p,b,"mob" if q["kind"]=="hunt" else q["kind"])
+                self.assertGreater(ow.story.act(p,b,i,q["finish"],"finish"),0)
+            self.assertEqual(len(j["done"]),12)
+
+    def test_interior_and_artisan_cooldown(self):
+        c=self.c
+        c.run("enter")
+        c.change(x=581,y=282)
+        r=c.run("use",place=9)
+        self.assertEqual((r["mobs"],r["others"]),([],[]))
+        self.assertTrue(c.run("move",steps=[],inside=False)["map"]["zones"][0]["interior"])
+        self.assertFalse(c.run("hit",mob=0,skill=0)["ok"])
+        self.assertFalse(c.run("travel",destination=0)["ok"])
+        self.assertFalse(c.run("temper")["ok"])
+        self.assertEqual(c.run("use",place=1)["wait"],0)
+        c.change(y=398)
+        self.assertTrue(c.run("use",place=0)["ok"])
+        self.assertFalse(c.run("temper")["ok"])
+        c.change(x=178,y=266)
+        it=c.run("use",place=4)["sync"]["inv"][0]
+        self.assertTrue(c.run("equip",slot=it["uid"])["ok"])
+        c.change(x=581,y=282)
+        c.run("use",place=9)
+        after=c.run("temper")["sync"]["inv"][0]
+        self.assertGreater(after["stats"]["atk"],it["stats"]["atk"])
+        self.assertEqual(c.run("temper")["reason"],"cooldown")
+        self.assertGreater(c.run("use",place=1)["wait"],28790)
+        with patch("time.time",return_value=time.time()+28801):
+            self.assertEqual(c.run("use",place=1)["wait"],0)
+
+    def test_vacated_role_in_unfinished_contract(self):
+        c,other=self.c,Client(201)
+        for u in (c,other):
+            s.db.execute("INSERT INTO clan_members(uid,clan) VALUES(?,?)",(u.uid,"red"))
+            s.db.commit()
+            u.run("enter")
+        self.assertTrue(c.run("contracts",op="join",id=0,role=1)["ok"])
+        self.assertFalse(other.run("contracts",op="join",id=0,role=1)["ok"])
+        s.db.execute("DELETE FROM clan_members WHERE uid=?",(c.uid,))
+        s.db.commit()
+        self.assertTrue(other.run("contracts",op="join",id=0,role=1)["ok"])
+
+    def test_contract_requires_three_and_rewards_once(self):
+        team=[self.c,Client(201),Client(202)]
+        for n,c in enumerate(team):
+            s.db.execute("INSERT INTO clan_members(uid,clan) VALUES(?,?)",(c.uid,"red"))
+            s.db.commit()
+            c.run("enter")
+            self.assertTrue(c.run("contracts",op="join",id=0,role=n)["ok"])
+            self.assertFalse(c.run("contracts",op="join",id=0,role=(n+1)%3)["ok"])
+            if n==0:
+                for _ in range(12):
+                    for what in ("cache","mob","elite"):
+                        ow.story.contract(s.db,"0/red",c.uid,"record",event=what)
+                s.db.commit()
+                self.assertFalse(c.run("contracts",op="claim",id=0)["ok"])
+            else:
+                for _ in range(2):
+                    ow.story.contract(s.db,"0/red",c.uid,"record",event="cache" if n==1 else "elite")
+                s.db.commit()
+        for c in team:
+            self.assertEqual(c.run("contracts",op="claim",id=0)["sync"]["gold"],342)
+            self.assertFalse(c.run("contracts",op="claim",id=0)["ok"])
+
     def test_all_biome_destinations(self):
         c=self.c
         c.run("enter")
@@ -206,7 +393,9 @@ class Integration(unittest.TestCase):
                 self.assertEqual(c.run("travel",destination=i)["reason"],"gate")
                 ow.regions.award(s.db,c.uid,None,i-1)
                 s.db.commit()
-            r=c.run("travel",destination=i)
+            self.assertEqual(c.run("travel",destination=i,arena=True)["reason"],"ritual")
+            c.change(story={str(i):dict(done=[0,1,2,3],pin=4,flags=[],active={"4":0})})
+            r=c.run("travel",destination=i,arena=True)
             self.assertEqual(r["map"]["bio"],i)
             self.assertTrue(all(z["biome"]==i for z in r["map"]["zones"]))
             self.assertEqual([m["title"] for m in r["mobs"] if m["kind"]=="lord"],[ow.regions.LORDS[i]])
@@ -235,7 +424,8 @@ class Integration(unittest.TestCase):
         for c in (a,b,member):
             c.run("enter")
             self.assertFalse(c.run("travel",destination=1)["ok"])
-            r=c.run("travel",destination=0)
+            c.change(story={"0":dict(done=[0,1,2,3],pin=4,flags=[],active={"4":0})})
+            r=c.run("travel",destination=0,arena=True)
             m=next(m for m in r["mobs"] if m["kind"]=="lord")
             self.assertGreater(m["maximum"],1000000)
             c.change(x=m["x"],y=m["y"])
@@ -760,7 +950,8 @@ class Integration(unittest.TestCase):
         for period in ("today","3","7","season","all"):
             events=a.run("use",place=0,period=period)["events"]
             self.assertEqual(len(events),2)
-            self.assertNotIn("101",json.dumps([e["detail"] for e in events]))
+            for e in events:
+                self.assertNotRegex(e["detail"],r"\b101\b")
         a.change(x=468,y=184)
         result=a.run("use",place=3)
         self.assertEqual(result["energy"]["value"],55)

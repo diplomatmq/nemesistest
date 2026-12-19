@@ -31,6 +31,13 @@ function run({hero:h,op,key,xp=0,drop,seed,legacy}){
     check(item,'empty');
     eq[item.slot]=key;
   }
+  if(op==='temper'){
+    const it=inv.find(i=>i.slot==='weapon'&&i.uid===eq.weapon);
+    check(it,'unequipped');
+    const before=it.stats.atk||0;
+    while((it.up||0)<L.UP_MAX&&(it.stats.atk||0)<=before)L.upgradeItem(it);
+    check(it.stats.atk>before,'maxed');
+  }
   if(op==='forge'){
     const it=inv.find(i=>i.slot==='weapon'&&i.uid===eq.weapon);
     check(it&&(+it.up||0)<L.UP_MAX,'unequipped');

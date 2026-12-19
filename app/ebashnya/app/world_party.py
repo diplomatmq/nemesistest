@@ -41,7 +41,7 @@ def logic(hero, **args):
         finally:
             watchdog.cancel()
     if "error" in result:
-        check(result["error"] in ("empty","level","path","points","unequipped"),"engine")
+        check(result["error"] in ("empty","level","path","points","unequipped","maxed"),"engine")
         check(False,result["error"])
     return result
 

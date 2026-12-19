@@ -87,6 +87,16 @@ const params=signed(user);
     await page.waitForTimeout(2100);
     let pixels=await grid('#cv');
     await screenshot('ow-tower');
+    if(process.env.OW_STORY){
+      if(await page.isVisible('[data-do=enter]'))await action('close');
+      await click('[data-tab=hero]');await click('[data-act=tower-recruit]');
+      await click('[data-act=tower-choice][data-id=paladin]');await click('[data-act=tower-confirm]');
+      await page.locator('#v-hero .hclass').filter({hasText:'Паладин'}).waitFor();
+      await click('[data-act=tower-swap]');
+      await page.locator('#v-hero .hclass').filter({hasText:'Рыцарь'}).waitFor();
+      await page.waitForTimeout(3200);await screenshot('ow-heroes456');
+      await click('[data-tab=tower]');
+    }
     if(process.env.OW_PREVIEW)await page.evaluate(()=>{
       // Capture the game canvas only, with the synthetic test character.
       const video=document.createElement('canvas'),g=video.getContext('2d');
@@ -146,6 +156,51 @@ const params=signed(user);
     await page.waitForSelector('#owScene',{state:'visible'});
     if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
       Buffer.from(await page.evaluate(()=>window.preview),'base64'));
+    if(process.env.OW_STORY){
+      await page.waitForTimeout(650);
+      await screenshot('ow-village456');
+      await page.evaluate(()=>{
+        window.streams=0;
+        const start=AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start=function(...args){
+          if(Math.abs(this.buffer.duration-1.82)<.01)window.streams++;
+          return start.apply(this,args);
+        };
+      });
+      await walk('a',p=>p.x<=427);
+      await click('#owUse');await action('jobs');
+      await page.waitForSelector('[data-do=mission]');await screenshot('ow-quest456');
+      await action('mission');await page.waitForSelector('#owShade',{state:'hidden'});
+      assert.equal(state.track.state,'work');
+      await walk('a',p=>p.x<=389);
+      await walk('w',p=>p.y<=307);
+      await click('#owUse');await page.waitForTimeout(2200);
+      assert.equal(state.party.room.kind,'door');
+      await screenshot('ow-inside456');
+      await walk('s',p=>p.y>=389);await click('#owUse');
+      await page.waitForTimeout(500);assert.ok(!state.party.room);
+      await walk('a',p=>p.x<346);
+      await page.waitForTimeout(960);
+      assert.ok(await page.evaluate(()=>window.streams>=2),'stereo water layers');
+      await screenshot('ow-water456');
+      await walk('d',p=>p.x>=577);
+      await page.waitForTimeout(8500);
+      await click('#owUse');await page.waitForTimeout(2100);
+      assert.equal(state.party.room.kind,'forge');
+      await screenshot('ow-forge456');
+      await click('#owUse');await page.getByText('Рада · мастер оружия',{exact:true}).waitFor();await action('close');
+      await walk('s',p=>p.y>=385);await click('#owUse');await page.waitForTimeout(600);
+      await click('#owMenu');await action('travel');
+      await click('[data-do=go][data-value="4"]');await page.waitForTimeout(2300);
+      assert.equal(Math.floor(state.party.x/960),512);
+      await screenshot('ow-embers456');
+      await walk('a',p=>Math.round(p.x)%960<356,6500);
+      await screenshot('ow-lava456');
+      await page.setViewportSize({width:1366,height:768});
+      await page.waitForTimeout(400);await screenshot('ow-vale-wide456');
+      assert.deepEqual(errors,[]);
+      console.log('PASS Tower recruit, quest, cottage and travel');return;
+    }
     if(process.env.OW_GUNS){
       if(await page.isVisible('#owShade'))await action('close');
       await page.evaluate(()=>{
@@ -195,7 +250,7 @@ const params=signed(user);
       await screenshot('ow-dressed-'+cls);
       await click('#owMenu');await action('travel');
       await screenshot('ow-regions');
-      await click('[data-do=go][data-value="0"]');await page.waitForTimeout(600);
+      await click('[data-do=arena][data-value="0"]');await page.waitForTimeout(600);
       assert.ok(state.mobs.some(m=>m.kind==='lord'));
       await walk('d',p=>p.x>2470,12000);
       await screenshot('ow-lord');

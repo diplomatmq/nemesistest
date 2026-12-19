@@ -31,11 +31,13 @@ def run(count, steps=20):
             result=json.loads(res.read())
             assert res.status==200 and result["ok"],result
             return result
-        token=post(dict(cmd="enter"))["party"]["token"]
+        world=post(dict(cmd="enter"))
+        token=world["party"]["token"]
+        zone=[world["map"]["i"],world["map"]["j"]]
         for_lock.wait(timeout=15)
         for n in range(steps):
             start=time.perf_counter()
-            result=post(dict(cmd="move",token=token,seq=n+1,steps=[[1 if i%2 else -1,0,.18]],zone=[0,0]))
+            result=post(dict(cmd="move",token=token,seq=n+1,steps=[[1 if i%2 else -1,0,.18]],zone=zone))
             assert result["energy"]["value"]==60
             timings.append(time.perf_counter()-start)
             time.sleep(max(0,.18-timings[-1]))

@@ -28,7 +28,7 @@
     const reply=lines[topic]?.[1]||c.line;
     panel('Древние создатели',creatorCard(place.name,reply)+
       '<div class="owChoices">'+lines.map(([ask],i)=>btn('talk',ask,place.i+'-'+i,topic===i)).join('')+
-      btn('confirmUse',services[place.name],place.i,true)+btn('close','До встречи')+'</div>');
+      btn('jobs','Поручения · '+c.name,place.i%16,true)+btn('confirmUse',services[place.name],place.i,true)+btn('close','До встречи')+'</div>');
   }
   function creatorCard(key,line=creators[key].line){
     const c=creators[key];
@@ -45,7 +45,7 @@
   }
   atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const msg={gate:'Проход закрыт. Победи хранителя',balance:'Не хватает звёзд на балансе',cls_lock:'Смена классов временно закрыта',totem:'Сначала поставь тотем',price:'Цена изменилась. Войди снова',class:'Класс недоступен',path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
+  const msg={clan:'Вступи в клан, чтобы брать контракты',role:'Участник уже записан или роль занята',inside:'Сначала выйди из дома',maxed:'Это оружие уже достигло предела',quest:'Проверь задание и вернись к нужному Создателю',ritual:'Пройди обряд у Ивара',gate:'Проход закрыт. Победи хранителя',balance:'Не хватает звёзд на балансе',cls_lock:'Смена классов временно закрыта',totem:'Сначала поставь тотем',price:'Цена изменилась. Войди снова',class:'Класс недоступен',path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const basics={katana:'Катана',sword:'Меч',rapier:'Укол',bow:'Стрела',gun:'Выстрел',axe:'Топор',hammer:'Молот',
     fists:'Кулак',claws:'Когти',knuckles:'Кулак',daggers:'Клинки',twin:'Клинки',staff:'Магия',scythe:'Тьма'};
   const skillsOf=h=>art.classes[h.cls].skills.map(key=>art.skills[key]);
@@ -144,7 +144,7 @@
       const r=await EmberNet.world({cmd,...params});
       if(!r.ok){note(msg[r.reason]||'Операция недоступна');return;}
       if(cmd==='status'){
-        ui.hasSecond=r.hasSecond;
+        ui.hasSecond=r.hasSecond;ui.reserve=r.reserve;ui.unlocked=r.unlocked;art.roster();
         id('owDock').hidden=!r.world&&!r.energy;
         for(const entry of [id('owEntry'),id('owPathEntry')]){
           entry.hidden=!r.world;
@@ -174,7 +174,7 @@
       game={};land=worldField(art,r.party);actor=land.render;
       swing=hitTime=hurt=flash=0;face=1;aim=null;sending=attackBusy=false;
     }
-    if(r.sync)art.syncTower(r.sync);
+    if(r.sync){ui.reserve=r.sync.owReserve;art.syncTower(r.sync);}
     if(r.energy)r.balance=r.energy.stars;
     land.accept(r);
     const changed=!party||party.active!==r.party.active||hero().cls!==r.party.heroes[r.party.active].cls;
@@ -187,7 +187,8 @@
     if(r.loot)art.play('level');
     party=r.party;stamp=performance.now();Object.assign(game,r);ui.energy(r.energy);
     if(r.loot)note(r.loot.map(([xp,i,gold,n,it,full])=>label(party.heroes[n].cls)+' · +'+xp+' опыта · +'+gold+' золота'+(it?' · '+art.itemName(it,party.heroes[n].cls):full?' · сумка полна':'')).join(' / '));
-    if(r.victory!=null)note(game.lords[r.victory]+' повержен! '+(game.access.includes(r.victory+1)?'Проход открыт':'Смотри летопись'));
+    if(r.secret)note('Открыто тайное задание · смотри журнал');
+    if(r.victory!=null)note(game.lords[r.victory]+' повержен! '+(game.access.includes((r.victory+1)%9)?'Проход открыт':'Смотри летопись'));
     const h=hero(),other=party.heroes[1-party.active];
     if(refresh)loadBar(h);
     const head=`${picture(h.cls,kit(h,party.active))}<span>${label(h.cls)} · ${h.level}<br>♥ ${h.hp} / ${h.maxhp}</span>`;
@@ -198,6 +199,10 @@
   function updateInteraction(){
     const spot=closest(),use=id('owUse');
     use.hidden=distance(spot)>42;
+    const guide=id('owGuide'),edge=land.border;
+    const tip=edge===null?trackText(game.track):game.biomes[edge]?'Туман · нужен '+game.lords[(edge+8)%9]:'Край земель';
+    guide.dataset.do=edge===null?'journal':'travel';
+    if(guide.textContent!==tip)guide.textContent=tip;
     if(use.hidden)return;
     const prompt=(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+(creators[spot.name]?'Поговорить · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
     if(use.textContent!==prompt)use.textContent=prompt;
@@ -207,9 +212,9 @@
     queue=queue.then(async()=>{
       if(!ui.active||tag!==generation||(offline&&cmd!=="move"))return;
       const body={cmd,...params,token:party.token,seq:++seq};
-      if(cmd==='move'||((cmd==='hit'||cmd==='use')&&land.moving)){
+      if(cmd==='move'||((cmd==='hit'||cmd==='use'||cmd==='quest')&&land.moving)){
         body.steps=land.take();
-        if(cmd==='move'){body.zone=land.zone;body.rev=art.revision();}
+        if(cmd==='move'){body.zone=land.zone;body.rev=art.revision();body.inside=!!party.room;}
       }
       try{
         const r=await EmberNet.world(body);
@@ -379,14 +384,61 @@
       (party.heroes.length===2?btn('swap','Играть за героя · '+label(party.heroes[1-party.active].cls))+btn('recruitList','Сменить второй класс · '+game.price+' ★'):btn('choose','Выбрать второго героя'))+
       '<h3>Умения · свободно '+h.talent+'</h3>'+skillsPanel(h)+gearPanel(h));
   }
+  const trackText=a=>{
+    if(!a)return 'Журнал заданий';
+    const dx=a.x-actor.x,dy=a.y-actor.y,d=Math.round(Math.hypot(dx,dy));
+    const arrow=['В','ЮВ','Ю','ЮЗ','З','СЗ','С','СВ'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8];
+    return (d<36?'◆':arrow+' '+d)+'  '+a.task+(a.state==='work'&&!party.room?'  '+a.n+'/'+a.total:'');
+  };
+  function jobCard(a,near){
+    const action=near&&a.state!=='work'?btn('mission',a.state==='take'?'Принять':'Передать и получить награду',a.state+'-'+a.id,true):'';
+    return '<article class="owJob"><small>'+(a.chapter?'СЮЖЕТ':a.secret?'ТАЙНА':'ПОРУЧЕНИЕ')+' · '+a.reward+' опыта и золота</small><h3>'+escape(a.name)+'</h3>'+
+      '<p>'+escape(a.line)+'</p><strong>'+escape(trackText(a))+'</strong><br>'+action+
+      (game.track?.id===a.id?'':btn('pin','Следить',a.id))+'</article>';
+  }
+  async function journal(who=null){
+    const r=await send('quest',{op:'view'});if(!r)return;
+    const j=r.journal;
+    const rows=j.rows.filter(a=>who==null||a.who===who);
+    panel(escape(j.chapter),'<p>'+escape(game.biomes[game.map.bio])+' · '+j.done+' / 12</p>'+bar(j.done,12)+
+      (j.ending?'<article>'+escape(j.ending)+'</article>':'')+
+      rows.map(a=>jobCard(a,who!=null)).join('')+
+      (!rows.length?'<p>Новых поручений пока нет.</p>':'')+
+      '<p>Ищи следы в тайниках, навещай мастеров и прислушивайся к старым колоколам.</p>'+
+      (who!==null?btn('journal','Весь журнал'):'')+btn('contracts','Контракты клана')+btn('travel','Девять земель'));
+  }
+  async function mission(v){
+    const [op,n]=v.split('-'),who=closest().i%16;
+    const r=await send('quest',{op,id:+n});if(!r)return;
+    if(op==='take'||op==='pin'){close();note(trackText(r.track));return;}
+    if(r.journal.rows.some(a=>a.who===who&&a.state==='take'))return journal(who);
+    panel('Задание выполнено','<p>'+escape(+n===4?r.journal.ending:trackText(r.track))+'</p>'+btn('journal','Журнал')+btn('close','В путь','',true));
+  }
+  async function contracts(op='view',v=''){
+    const [i,role]=v.split('-').map(Number);
+    const r=await send('contracts',op==='view'?{op}:{op,id:i,role});if(!r)return;
+    panel('Контракты клана','<p>Три разных игрока берут по одной роли. Вклад учитывается после записи, во всех землях. Выход из задания стирает твой вклад.</p>'+
+      r.contracts.map((c,i)=>'<article class="owJob"><h3>'+escape(c.name)+'</h3><small>Каждому · '+(300*(i+1))+' опыта и золота</small>'+
+        c.seats.map((s,k)=>'<p>'+(s.mine?'Ты · ':s.taken?'Союзник · ':'')+s.task+' '+s.n+'/'+s.total+
+          (!c.joined&&!s.taken?btn('join','Взять роль',i+'-'+k):'')+'</p>').join('')+
+        (c.closed?(c.paid?'Награда получена':c.joined?btn('claim','Забрать награду',i,true):'Завершён'):c.joined?btn('drop','Освободить роль',i):'')+'</article>').join('')+btn('contracts','Обновить'));
+  }
   function travel(){
     const bio=game.map.bio;
-    panel('Девять земель','<p>Последний удар по хранителю открывает следующую землю победителю и его клану. Участники получают добычу. Переход вне боя.</p>'+
-      btn('go','Вернуться в деревню',-1)+game.biomes.map((name,i)=>{
-        const open=game.access.includes(i);
+    if(party.room)return note('Сначала выйди из дома');
+    panel('Девять земель','<p>В каждой земле найди Ивара и пройди сюжет до вызова хранителя. Последний удар открывает следующую землю победителю и его клану.</p>'+
+      btn('go','Вернуться в поселение',-1)+game.biomes.map((name,i)=>{
+        const open=game.access.includes(i),awake=game.awakened.includes(i);
         return '<article class="owRegion r'+i+'"><strong>'+(i+1)+' · '+escape(name)+(bio===i?' · здесь':'')+
-          '</strong><p>'+escape(game.lords[i])+'</p>'+(open?btn('go','К лагерю хранителя',i,true):'Нужна победа · '+escape(game.lords[i-1]))+'</article>';
+          '</strong><p>'+escape(game.lords[i])+'</p>'+(open?btn('go','В поселение',i)+(awake?btn('arena','К хранителю',i,true):' · Ждёт обряда'):'Нужна победа · '+escape(game.lords[(i+8)%9]))+'</article>';
       }).join(''));
+  }
+  function arrival(){
+    close();art.play('door');
+    const strip=id('owArrival');strip.textContent=land.title;
+    strip.getAnimations().forEach(a=>a.cancel());
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)strip.animate([{opacity:0,transform:'translateY(12px)'},{opacity:1,offset:.2},{opacity:1,offset:.72},{opacity:0}],{duration:1950});
+    else note(land.title);
   }
   function archive(){
     panel('Архив Создателей',`Расшифровано · ${party.found.filter(Boolean).length} / ${game.book.length}
@@ -412,8 +464,20 @@
     const place=closest();
     if(distance(place)>42)return note('Подойди к объекту');
     if(creators[place.name]&&period!=='yes')return conversation(place);
+    if(place.name==='mist'&&!game.access.includes((game.map.bio+1)%9)){
+      return panel('Туманная застава','<p>За туманом · '+escape(game.biomes[(game.map.bio+1)%9])+'</p><p>'+escape(game.lords[game.map.bio])+' держит проход. '+(game.awakened.includes(game.map.bio)?'Нанеси последний удар или помоги соклановцу.':'Выполни поручения Создателей и проведи обряд у Ивара.')+'</p>'+btn('journal','Открыть журнал','',true)+btn('travel','Земли'));
+    }
     if(place.name==='gate'&&period!=='yes')return panel('Арка семи жил','Карта глубин, золото и опыт. '+btn('confirmUse','Отправиться'+(power?' · ⚡'+power.cost.expedition:''),place.i));
     const r=await send('use',{place:place.i,period});if(!r)return;
+    if(['door','forge','outside','mist'].includes(r.place))return arrival();
+    if(r.place==='find'){art.play('loot');return note(r.secret?'В звоне слышен голос · новая тайна в журнале':'Осмотрено · '+r.discovery+' · '+trackText(r.track));}
+    if(r.place==='herbal')return panel('Тим · травник','<p>Чай из вереска. Пей, пока не исчез пар. В старых сундуках иногда прячут записки, которые читаются только у горна.</p><strong>Здоровье восстановлено</strong>');
+    if(r.place==='artisan'){
+      const h=art.profile(party.active),it=h.inv.find(a=>a.uid===h.eq.weapon&&a.slot==='weapon');
+      return panel('Рада · мастер оружия','<p>Бесплатно усилю надетое оружие до следующей прибавки к атаке, максимум до +10. Горн остывает восемь часов на оба слота.</p>'+
+        (it?'<strong>'+escape(art.itemName(it,h.cls))+' +'+(it.up||0)+' · атака '+(it.stats.atk||0)+'</strong><br>':'<p>Сначала надень оружие.</p>')+
+        (r.wait?'Горн остынет через '+money(r.wait):it&&(it.up||0)<10?btn('temper','Усилить бесплатно','',true):it?'Предельная заточка':'')+btn('close','До встречи'));
+    }
     if(r.place==='board')panel('Летопись Башни',Object.entries({today:'Сегодня',three:'3 дня',week:'7 дней',season:'Сезон',all:'Все времена'}).map(([v,t])=>{v=({three:'3',week:'7'})[v]||v;return btn('period',t,v,v===period);}).join('')+
       '<details><summary>Башня · лучшие герои</summary>'+r.leaders.map((a,i)=>'<p>'+(i+1)+'. '+escape(a.name)+' · '+escape(a.cls)+' · ур. '+a.level+' · этаж '+a.floor+'</p>').join('')+'</details>'+
       (r.events.map(e=>`<article><details><summary>${escape(e.title)}</summary>${escape(e.detail)}<p>${new Date(e.moment*1000).toLocaleString('ru')}</p></details></article>`).join('')||'<p>За этот период записей пока нет.</p>'));
@@ -504,7 +568,7 @@
     const pc=EmberFS.desktop(),shortcut=a=>names[a]+(pc?' · '+escape(keyLabel(bindings[a])):'');
     const info=pc?['up','left','down','right'].map(a=>escape(keyLabel(bindings[a]))).join(' ')+' · движение, ЛКМ · удар, '+
       escape(keyLabel(bindings.use))+' · действие.':'Удерживай атаку для серии по ближайшей цели.';
-    panel(land.title,btn('travel','Девять земель','',true)+btn('bag',shortcut('bag'))+btn('map',shortcut('map'))+btn('archive','Архив Создателей')+
+    panel(land.title,btn('journal','Журнал заданий','',true)+btn('contracts','Контракты клана')+btn('travel','Девять земель','',true)+btn('bag',shortcut('bag'))+btn('map',shortcut('map'))+btn('archive','Архив Создателей')+
       btn('projects','Проекты клана')+(pc?btn('controls','Управление','',true):'')+
       btn('fs',EmberFS.active()?'Выйти из полного экрана':'Полный экран')+
       '<p>'+info+'</p><input id="owSay" maxlength="60" placeholder="Сказать рядом">'+btn('say','Сказать')+
@@ -544,7 +608,11 @@
         await art.pay(need);const bal=await art.starBalance();
         if(game&&paper.contains(button)){game.balance=bal;replacement(v);}},
       recruitList:()=>choose(true),replace:()=>replacement(v),payClass:()=>payClass(button,v),
-      travel,go:async()=>{if(await send('travel',{destination:+v})){close();note(land.title);}},
+      journal:()=>journal(),jobs:()=>journal(+v),mission:()=>mission(v),pin:()=>mission('pin-'+v),
+      contracts:()=>contracts(),join:()=>contracts('join',v),claim:()=>contracts('claim',v),drop:()=>contracts('drop',v),
+      temper:async()=>{if((await send('temper'))?.crafted){close();art.play('level');note('Оружие усилено · горн остывает 8 ч');}},
+      travel,go:async()=>{if(await send('travel',{destination:+v}))arrival();},
+      arena:async()=>{if(await send('travel',{destination:+v,arena:true}))arrival();},
       equip:async()=>{if(await send('equip',{slot:+v}))inventory();},
       train:async()=>{if(await send('train',{what:v}))inventory();},
       give:async()=>{button.disabled=true;if(await send('give',{project:+v}))projects();else button.disabled=false;},
@@ -696,7 +764,7 @@
   function ambient(t,walk){
     if(!art.sound()||document.hidden||!shade.hidden)return;
     if(walk&&t>nextStep){nextStep=t+260;art.play('owStep');}
-    if(t>nextWater){nextWater=t+570;if(land.water)art.play('owWater');}
+    if(t>nextWater){const d=land.water;nextWater=t+(d?885:180);if(d)art.stream(d,game.map.bio===4);}
     if(t>nextBird){nextBird=t+5200+Math.random()*6100;if([0,2,3,6].includes(game.map.bio))art.play('owBird');}
     if(t>nextMob){
       const m=game.mobs.find(a=>a.angry&&a.hp&&distance(a)<116);
@@ -751,7 +819,23 @@
     }
     for(const {x,y,name:k,label} of land.places){
       if(x<camX-50||x>camX+W+50||y<camY-50||y>camY+H+50)continue;
-      const npc=creators[k];
+      const npc=creators[k],resident=k==='artisan'||k==='herbal';
+      if(resident){
+        const smith=k==='artisan';
+        person(smith?'orc':'monk',x,y,smith&&time%2<.35?'attack':'idle',false,time%2,false,0);
+        if(smith){
+          const a=x-21,b=y-8;
+          q.fillStyle='#161421';q.fillRect(a-11,b,22,6);q.fillRect(a-5,b+5,10,5);q.fillRect(a-8,b+10,16,2);
+          q.fillStyle='#8c8aa4';q.fillRect(a-10,b,20,2);q.fillRect(a-3,b+6,5,4);
+          q.fillStyle='#ffae3c';q.fillRect(a-6,b-2,12,2);
+          const f=time%2;
+          if(f<.52)for(let i=0;i<9;i++)spark(a+Math.sin(i)*f*35,b-1-26*f+i*f*2,'#ffb541',1);
+        }
+      }
+      if(k==='mist'||k==='find'){
+        q.fillStyle='#ffeca5';
+        for(let i=0;i<5;i++)q.fillRect(x-9+(i*7)%18,y-Math.floor((time*9+i*5)%24),1,2);
+      }
       if(npc&&atlas.naturalWidth){
         const frame=[0,1,0,3,0,1,0,2][(Math.floor(time*5)+npc.row*3)%8];
         q.fillStyle='#11132199';q.fillRect(x-11,y-2,22,4);
@@ -761,13 +845,19 @@
         q.fillStyle='#77ffe3';
         for(let i=0;i<8;i++)q.fillRect(x-9+(i*5)%18,y-Math.floor((time*12+i*7)%29),1,2);
       }
-      text(x,y-(npc?32:k==='cache'?17:k==='board'?31:47),label);
+      const pinned=game.track?.x===x&&game.track?.y===y;
+      const house=k==='door'||k==='forge';
+      if(pinned||npc||resident||k==='mist'||distance({x,y})<64)
+        text(x,y-(npc||resident?32:house?87:k==='outside'?-12:k==='cache'?19:k==='find'||k==='board'?31:47),(pinned?'◆ ':'')+label,pinned?'#9ff6da':'#ffdc96');
       if(npc&&Math.hypot(x-actor.x,y-actor.y)<=42){
         q.fillStyle='#ffdc96';q.fillRect(x+11,y-29,10,7);q.fillRect(x+12,y-22,2,2);
         q.fillStyle='#20162d';for(let i=0;i<3;i++)q.fillRect(x+13+i*3,y-26,1,1);
       }
     }
     for(const m of game.mobs){
+      if(!m.hp&&m.kind==='lord'&&m.respawn>now){
+        text(m.x,m.y-15,'Возвращение · '+Math.ceil(m.respawn-now)+' с','#c7b5ee');
+      }
       if(!m.hp||m.x<camX-50||m.x>camX+W+50||m.y<camY-50||m.y>camY+H+50)continue;
       const frame=art.mob(m.sprite,m.id,time);if(!frame)continue;
       const pos=land.sample(m,dt,now);
@@ -781,7 +871,8 @@
       if(actor.victim?.id===m.id&&t-hitTime<85)q.filter='brightness(2)';
       const boss=m.kind==='lord',scale=boss&&frame.h<48?2:1;
       q.drawImage(sprite,x-Math.floor(frame.w*scale/2),y-frame.h*scale,frame.w*scale,frame.h*scale);q.filter='none';
-      const top=y-frame.h*scale-5;
+      let top=y-frame.h*scale-5;
+      if(Math.abs(x-actor.x)<36&&top>actor.y-33&&top<actor.y+9)top=Math.floor(actor.y-35);
       if(boss){
         const color=['#f9a35a','#97e7fd','#f1a4eb','#96db95','#ff653a','#eeba67','#66ffe0','#bc80f3','#ffefae'][m.bio];
         ring(x,y,32,color);
@@ -811,6 +902,17 @@
     if(flash&&t-flash<400){
       q.fillStyle='#aafbe6';for(let i=0;i<10;i++)q.fillRect(x+((i*13)%26)-12,y-Math.floor((t-flash)/12+i),2,3);
     }
+    if(game.track&&!hero().dead&&distance(game.track)>42){
+      const theta=Math.atan2(game.track.y-y,game.track.x-x);
+      const u=Math.cos(theta),v=Math.sin(theta);
+      for(let n=0;n<2;n++){
+        q.fillStyle=n?'#95ffe0':'#141124';
+        for(let i=-5+n;i<=5-n;i++){
+          const d=42+Math.sin(time*3)*2-Math.abs(i);
+          q.fillRect(x+Math.round(u*d-v*i)-2+n,y+Math.round(v*d+u*i)-2+n,4-n*2,4-n*2);
+        }
+      }
+    }
     if(attacking)castFx(hero().cls,actor.target,x,y,hit);
     if(actor.victim&&t-hitTime<520){
       const b=actor.victim;
@@ -818,7 +920,7 @@
     }
     if(party.until>now)text(x,y-35,party.bubble);
     if(hero().dead)text(x,y-20,'Возвращение · '+Math.max(0,Math.ceil(hero().dead-now)));
-    q.restore();
+    q.restore();land.reveal(q,W,H,t);
     id('owSpells').querySelectorAll('button').forEach((b,i)=>{
       const left=i===4?0:hero().ready[i]-now,span=b.lastElementChild;
       const txt=left>0?Math.ceil(left)+' с':b.dataset.label;
@@ -855,7 +957,7 @@
     root.innerHTML=`<div id="owLoading" role="status" hidden>Открываем ворота…</div>
       <div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
       <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMap" data-do="map" aria-label="Карта"></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
-      <div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${Array.from({length:5},(_,i)=>btn('attack','',i)).join('')}</div>
+      <button id="owGuide" data-do="journal"></button><div id="owArrival"></div><div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${Array.from({length:5},(_,i)=>btn('attack','',i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
       <div id="owShade" hidden><div class="paper" role="dialog"></div></div><div id="owNote" hidden></div>`;
     document.documentElement.appendChild(root);shade=id('owShade');paper=shade.firstElementChild;

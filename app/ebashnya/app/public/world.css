@@ -164,3 +164,17 @@
 #ow .r8{border-left-color:#fff9dd}
 #ow .owRegion p{margin:4px 0}
 #ow .owEquipment img{image-rendering:pixelated}
+
+.towerRoster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
+.towerRoster .btn{display:flex;align-items:center;text-align:left;gap:4px;padding:6px;min-height:54px;font-size:12px;line-height:1.55;white-space:normal}
+#towerRoster .towerRoster button img{width:34px;height:34px;object-fit:contain;image-rendering:pixelated}
+.towerRoster .btn:disabled{opacity:1;color:#92e4cc;background:#1a3839}
+#ow #owGuide{position:absolute;top:calc(var(--t) + min(23vw,34 * var(--unit)) + 15px);left:9px;background:#141528ed;color:#9be8cf;border-color:#487e72;font-size:12px;max-width:min(90vw,340px);padding:6px 9px}
+@media(max-width:440px){#ow .hudline:has(#owGauge:not([hidden]))~#owGuide{margin-top:33px}}
+#ow #owArrival{position:absolute;inset:23% 0 auto;pointer-events:none;opacity:0;text-align:center;background:linear-gradient(90deg,transparent,#191324df 30%,#191324df 70%,transparent);color:#ffe8b5;padding:14px;font:bold 20px var(--f-disp)}
+#ow .owJob{border-left:3px solid #6abda5;padding-left:13px}
+#ow .owJob h3{margin:6px 0;color:#ffdd93}
+#ow .owJob small{color:#90cdbf}
+#ow .owJob p{margin:6px 0}
+#ow .owJob strong{color:#a1e2fb}
+#ow #owNote{top:calc(var(--t) + 35%);font-size:13px;box-shadow:0 2px #8f6c52}

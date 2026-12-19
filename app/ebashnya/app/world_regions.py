@@ -13,8 +13,8 @@ LORDS = ("Корневой исполин","Ледяной дозорный","К
          "Золотой страж","Хранитель приливов","Чёрный архонт","Последний Создатель")
 LORD_ART = ("minotaur","lich","king","spiderq","firelord","worm","spirit","abyss","statue")
 
-# A central continent and eight wide strips to the east. Travel between them
-# only at a server-authorized waystone. All use distinct shared coordinates.
+# A central continent and eight wide strips to the east. Walking and travel
+# both check the server-issued set of personal and clan passages.
 def biome(i):
     return min(8,max(0,(i+64)//128))
 
@@ -27,18 +27,33 @@ def bounds(n):
     return (-EDGE if not n else n*128-64, EDGE if n==8 else n*128+63)
 
 
-def access(db,uid,cid):
+def start(uid):
+    return uid % 4
+
+
+def village(n):
+    return anchor(n)-2
+
+
+def hub(i,j):
+    return j==0 and i==village(biome(i))
+
+
+def home_pos(n):
+    return village(n)*W+480,349
+
+
+def access(db,uid,cid,birth=0):
     rows=db.execute("SELECT destination FROM ow_passage WHERE owner IN (?,?)",
                     ("u:"+str(uid),"c:"+str(cid) if cid else "-")).fetchall()
-    return sorted({0,*(r[0] for r in rows)})
+    return sorted({birth,*(r[0] for r in rows)})
 
 
 def award(db,uid,cid,n):
-    if n>=8:
-        return
+    destination=(n+1)%len(BIOMES)
     for owner in ["u:"+str(uid)]+(["c:"+str(cid)] if cid else []):
         db.execute("INSERT INTO ow_passage(owner,destination) VALUES(?,?) ON CONFLICT(owner,destination) DO NOTHING",
-                   (owner,n+1))
+                   (owner,destination))
 
 
 TYPES = ("slime", "rat", "skeleton", "goblin", "spider", "orc", "cultist", "ghost", "golem", "sguard")
@@ -83,15 +98,84 @@ def wild(i, j):
         places.append([a+rng.randrange(25),b+rng.randrange(23),"cache","Тайник"])
     if i==anchor(bio) and j==0:
         spawns.append((x+626,y+350,LORD_ART[bio],"lord"))
-    return dict(i=i,j=j,seed=seed,biome=bio,title=BIOMES[bio],base=address(i,j),
-                blocks=blocks,places=places), spawns
+    for a,b,w,h,k in blocks:
+        if k=="house":
+            places.append([a+w//2,b+h+9,"door","Войти в дом"])
+    return landscape(i,j,seed,blocks,places,[(a-x,b-y) for a,b,*_ in spawns]), spawns
+
+
+def landscape(i,j,seed,blocks,places,points):
+    rng=random.Random(seed ^ 38195)
+    bio=biome(i)
+    # Store every full-size prop once. Rendering, prediction, AI and dashes
+    # consume the same footprint, including eaves and chimney.
+    blocks=[list(v) for v in blocks]
+    for v in blocks:
+        if v[4] in ("house","forge"):
+            v[1]-=23
+            v[3]+=23
+        elif v[4]=="wall":
+            v[1]-=6
+            v[3]+=6
+    keep=points+[(x,y) for x,y,*_ in places]
+    for _ in range(300):
+        a,b=rng.randrange(16,W-44),rng.randrange(15,H-60)
+        if abs(b-330)<56 or abs(a-465)<50 or (hub(i,j) and 315<a<608 and 197<b<393):
+            continue
+        tree=rng.random()<.73
+        w,h=(rng.randrange(23,34),rng.randrange(34,49)) if tree else (rng.randrange(12,21),rng.randrange(9,16))
+        if any(a-33<x<a+w+33 and b-32<y<b+h+32 for x,y in keep):
+            continue
+        if any(a<x+u+7 and a+w>x-7 and b<y+v+7 and b+h>y-7 for x,y,u,v,_ in blocks):
+            continue
+        blocks.append([a,b,w,h,"tree" if tree else "rock"])
+    return dict(i=i,j=j,seed=seed,biome=bio,title=BIOMES[bio],base=address(i,j),hub=hub(i,j),
+                west=i==bounds(bio)[0],east=i==bounds(bio)[1],blocks=blocks,places=places)
+
+
+@lru_cache(maxsize=9)
+def settlement(i):
+    # Late import avoids a cycle while the game constants are initialized.
+    from open_world import MAP, SPAWNS
+    from world_story import CHAPTERS, SITES
+    places=[list(v) for v in MAP["places"]]
+    for k,name in zip(SITES,CHAPTERS[biome(i)][1]):
+        places[k][3]=name
+    return landscape(i,0,1782+i,MAP["blocks"],places,[(x,y) for x,y,*_ in SPAWNS])
 
 
 def region(i,j,home):
-    if not (i or j):
-        return dict(i=0,j=0,seed=1782,biome=-1,title="Долина Создателей",
-                    base=0,blocks=home["blocks"],places=home["places"])
-    return wild(i,j)[0]
+    return settlement(i) if hub(i,j) else wild(i,j)[0]
+
+
+def inside(p):
+    i,j=cell(p)
+    forge=p["room"]["kind"]=="forge"
+    return dict(i=i,j=j,seed=1,biome=biome(i),base=address(i,j),interior=True,
+                title="Кузница Рады" if forge else "Дом травника",
+                blocks=[[0,0,W,298,"edge"],[0,411,W,H-411,"edge"],[0,298,392,113,"edge"],
+                        [568,298,W-568,113,"edge"],[399,300,42,37,"bench"],[521,300,38,33,"bench"],
+                        [402,373,40,28,"bench"],[518,374,44,28,"bench"]],
+                places=[[480,405,"outside","Выйти на улицу"],
+                        [480,326,"artisan" if forge else "herbal","Рада · кузнец" if forge else "Тим · травник"]])
+
+
+def blocked(z,x,y):
+    return any(a-6<x<a+w+6 and b-5<y<b+h+5 for a,b,w,h,_ in z["blocks"])
+
+
+def unstick(p,home):
+    i,j=cell(p)
+    z=region(i,j,home)
+    x,y=p["x"]-i*W,p["y"]-j*H
+    if not blocked(z,x,y):
+        return
+    for d in range(5,181,5):
+        for dx,dy in ((0,d),(0,-d),(d,0),(-d,0),(d,d),(-d,d),(d,-d),(-d,-d)):
+            if 8<x+dx<W-8 and 8<y+dy<H-8 and not blocked(z,x+dx,y+dy):
+                p.update(x=p["x"]+dx,y=p["y"]+dy)
+                return
+    p.update(x=i*W+480,y=j*H+349)
 
 
 def walk(p,dx,dy,seconds,home):
@@ -106,12 +190,12 @@ def walk(p,dx,dy,seconds,home):
             old=p[axis]
             p[axis]=max(-EDGE*size+9,min((EDGE+1)*size-9,old+delta*stride))
             i,j=cell(p)
-            if biome(i)!=start:
+            if biome(i)!=start and biome(i) not in p.get("roads",()):
                 p[axis]=old
                 continue
             x,y=p["x"]-i*W,p["y"]-j*H
-            blocks=wild(i,j)[0]["blocks"] if i or j else home["blocks"]
-            if any(a-6<x<a+w+6 and b-5<y<b+h+5 for a,b,w,h,_ in blocks):
+            z=inside(p) if p.get("room") else region(i,j,home)
+            if blocked(z,x,y):
                 p[axis]=old
     for k in ("x","y"):
         p[k]=round(p[k],3)
@@ -135,6 +219,10 @@ def inputs(p,steps,now,home):
 
 def explore(db,uid,p,home,out,refresh):
     i,j=cell(p)
+    if p.get("room"):
+        if refresh:
+            out["map"]=dict(width=W,height=H,edge=EDGE,speed=SPEED,i=i,j=j,bio=biome(i),zones=[inside(p)])
+        return
     # A visited tile covers 32 x 30 world pixels. A 720-bit mask per region.
     ax,ay=math.floor(p["x"]/32),math.floor(p["y"]/30)
     if not refresh and p.get("tile")==[ax,ay]:
@@ -146,7 +234,7 @@ def explore(db,uid,p,home,out,refresh):
             if (x-ax)**2+(y-ay)**2>10:
                 continue
             u,v=x//30,y//24
-            if abs(u)>EDGE or abs(v)>EDGE or biome(u)!=biome(i):
+            if abs(u)>EDGE or abs(v)>EDGE or biome(u) not in p.get("roads",[biome(i)]):
                 continue
             key=address(u,v)
             changes[key]=changes.get(key,0)|(1<<((y%24)*30+x%30))
@@ -162,7 +250,7 @@ def explore(db,uid,p,home,out,refresh):
     out["fog"]=seen
     if refresh:
         out["map"]=dict(width=W,height=H,edge=EDGE,speed=SPEED,i=i,j=j,bio=biome(i),
-                        zones=[region(a,b,home) for a,b in neighbors(i,j) if biome(a)==biome(i)])
+                        zones=[region(a,b,home) for a,b in neighbors(i,j) if biome(a) in p.get("roads",[biome(i)])])
 
 
 def peers(db,uid,p,now):

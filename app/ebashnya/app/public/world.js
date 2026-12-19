@@ -45,31 +45,34 @@
   }
   atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const msg={path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
+  const msg={gate:'Проход закрыт. Победи хранителя',balance:'Не хватает звёзд на балансе',cls_lock:'Смена классов временно закрыта',totem:'Сначала поставь тотем',price:'Цена изменилась. Войди снова',class:'Класс недоступен',path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const basics={katana:'Катана',sword:'Меч',rapier:'Укол',bow:'Стрела',gun:'Выстрел',axe:'Топор',hammer:'Молот',
     fists:'Кулак',claws:'Когти',knuckles:'Кулак',daggers:'Клинки',twin:'Клинки',staff:'Магия',scythe:'Тьма'};
   const skillsOf=h=>art.classes[h.cls].skills.map(key=>art.skills[key]);
   function skillsPanel(h){
     const drain=['vampire','necro','berserker','shaman'].includes(h.cls)?
       '<p>Лечение от урона за секунду ограничено '+Math.round(game.drainCap*h.maxhp)+' HP. Лимит общий для всех целей и призывов.</p>':'';
-    return drain+skillsOf(h).map((s,i)=>{
-      const level=h.levels[i],passive=s.kind==='passive',locked=h.level<s.unlock;
+    return drain+skillsOf(h).concat(Object.values(art.skills).filter(s=>s.late&&s.lcls===h.cls&&h.level>=s.unlock)).map((s,i)=>{
+      const level=h.skills[s.id]||0,passive=s.kind==='passive',locked=h.level<s.unlock;
       const desc=s.info(level||1),cd=passive?'Пассивный':s.cd(level||1).toFixed(1)+' с';
-      const train=locked?'С ур. '+s.unlock:level===5?'Макс.':btn('train','Улучшить +',i);
+      const train=locked?'С ур. '+s.unlock:level>=s.max?'Макс.':btn('train',level?'Улучшить +':'Изучить',s.id);
       return '<article class="owSkill"><img alt="" src="'+art.icon(s.icon)+'"> <strong>'+escape(s.ru)+
         '</strong> · '+level+'/5<p>'+escape(desc)+'</p>'+cd+' · '+train+'</article>';
     }).join('');
   }
   function loadBar(h){
-    const c=art.classes[h.cls],skills=skillsOf(h);
+    const c=art.classes[h.cls],skills=skillsOf(h).concat(h.extra.map(k=>art.skills[k]));
+    const bar=id('owSpells');
+    bar.querySelectorAll('.extra').forEach(e=>e.remove());
+    h.extra.forEach((k,i)=>{bar.insertAdjacentHTML('beforeend',btn('attack','',i+5));const b=bar.lastElementChild;b.classList.add('extra');b.style.right=(i*53)+'px';});
     const basic=({shaman:'Молния',orc:'Топор',vampire:'Клинок'})[h.cls]||basics[c.weapon]||'Удар';
     id('owSpells').querySelectorAll('button').forEach((el,i)=>{
-      const s=skills[i-1],passive=i===4,locked=s&&h.level<s.unlock;
+      const s=skills[i-1],passive=i===4,locked=s&&!h.skills[s.id];
       const title=s?s.ru+(passive?' · пассивный':''):basic;
       el.dataset.skill=s?s.id:'basic';
       el.setAttribute('aria-label',title);
       el.innerHTML=(s?'<img alt="" src="'+art.icon(s.icon)+'">':'')+'<span></span>';
-      el.dataset.label=locked?'Ур. '+s.unlock:passive?'Пассив':s?'':basic;
+      el.dataset.label=locked?(h.level<s.unlock?'Ур. '+s.unlock:'Изучить'):passive?'Пассив':s?'':basic;
       el.classList.toggle('locked',!!locked);
       names[i?'skill'+i:'attack']=title;
     });
@@ -141,6 +144,7 @@
       const r=await EmberNet.world({cmd,...params});
       if(!r.ok){note(msg[r.reason]||'Операция недоступна');return;}
       if(cmd==='status'){
+        ui.hasSecond=r.hasSecond;
         id('owDock').hidden=!r.world&&!r.energy;
         for(const entry of [id('owEntry'),id('owPathEntry')]){
           entry.hidden=!r.world;
@@ -170,17 +174,20 @@
       game={};land=worldField(art,r.party);actor=land.render;
       swing=hitTime=hurt=flash=0;face=1;aim=null;sending=attackBusy=false;
     }
+    if(r.sync)art.syncTower(r.sync);
+    if(r.energy)r.balance=r.energy.stars;
     land.accept(r);
     const changed=!party||party.active!==r.party.active||hero().cls!==r.party.heroes[r.party.active].cls;
-    const refresh=changed||hero().level!==r.party.heroes[r.party.active].level;
+    const refresh=changed||!!r.sync||hero().level!==r.party.heroes[r.party.active].level;
     if(changed){
       if(party)flash=performance.now();
       actor.target=actor.victim=null;swing=hitTime=hurt=0;held=false;delete keys.attack;
     }
-    if(party&&hero().hp>r.party.heroes[party.active].hp)hurt=performance.now();
+    if(party&&hero().hp>r.party.heroes[party.active].hp){hurt=performance.now();art.play('owClash');}
+    if(r.loot)art.play('level');
     party=r.party;stamp=performance.now();Object.assign(game,r);ui.energy(r.energy);
-    if(r.loot)note(r.loot.map(([n,i])=>'+'+n+' опыта и золота · '+game.book[i][0]).join(' / '));
-    if(r.drops)note('Добыча второго героя · '+r.drops.map(([i,n])=>(i?'доспех':'оружие')+' +'+n).join(', ')+' · Открой «Герои»');
+    if(r.loot)note(r.loot.map(([xp,i,gold,n,it,full])=>label(party.heroes[n].cls)+' · +'+xp+' опыта · +'+gold+' золота'+(it?' · '+art.itemName(it,party.heroes[n].cls):full?' · сумка полна':'')).join(' / '));
+    if(r.victory!=null)note(game.lords[r.victory]+' повержен! '+(game.access.includes(r.victory+1)?'Проход открыт':'Смотри летопись'));
     const h=hero(),other=party.heroes[1-party.active];
     if(refresh)loadBar(h);
     const head=`${picture(h.cls,kit(h,party.active))}<span>${label(h.cls)} · ${h.level}<br>♥ ${h.hp} / ${h.maxhp}</span>`;
@@ -202,7 +209,7 @@
       const body={cmd,...params,token:party.token,seq:++seq};
       if(cmd==='move'||((cmd==='hit'||cmd==='use')&&land.moving)){
         body.steps=land.take();
-        if(cmd==='move')body.zone=land.zone;
+        if(cmd==='move'){body.zone=land.zone;body.rev=art.revision();}
       }
       try{
         const r=await EmberNet.world(body);
@@ -232,7 +239,7 @@
   ui.enter=async()=>{
     if(entering||ui.active)return;
     if(!art.ready())return busyPanel();
-    entering=ui.pending=true;close();root.hidden=false;id('owLoading').hidden=false;
+    art.audio();entering=ui.pending=true;close();root.hidden=false;id('owLoading').hidden=false;
     try{
       if(!(await art.flush()))return retry('Не удалось синхронизировать героя с сервером. Проверь соединение и повтори вход.');
       if(!art.ready())return busyPanel();
@@ -296,39 +303,53 @@
     timer=setTimeout(tick,Math.max(8,period-(performance.now()-lastSend)));
   }
 
-  function choose(){
-    panel('Второй герой',`<p>Второй герой начинает с 1-го уровня без снаряжения. Первое оружие и доспех добудь в бою. Выбор класса постоянный.</p><div class="grid">${game.classes.filter(c=>c!==party.heroes[0].cls).map(c=>btn('select',picture(c,'bare')+label(c),c)).join('')}</div>`);
+  function choose(replace=false){
+    const choices=game.classes.filter(c=>c!==party.heroes[0].cls&&(!replace||c!==party.heroes[1].cls));
+    panel(replace?'Сменить второй класс':'Второй герой',
+      '<p>'+(replace?'Уровень, опыт и вещи останутся. Очки умений вернутся, путь можно выбрать заново. Цена '+game.price+' ★.':
+        'Новый герой начинает с 1-го уровня без вещей. Его можно развивать и в Башне. Смена класса позже стоит '+game.price+' ★.')+
+      '</p><div class="grid">'+choices.map(c=>btn(replace?'replace':'select',picture(c,0)+label(c),c)).join('')+'</div>');
+  }
+  function replacement(cls){
+    panel('Смена класса',picture(cls,0)+label(party.heroes[1].cls)+' → '+label(cls)+
+      '<p>Списать '+game.price+' ★ с баланса за смену второго класса? Умения и путь сбросятся. Уровень и вещи сохранятся.</p>'+
+      '<p>Баланс · '+game.balance+' ★</p>'+
+      (game.balance<game.price?btn('fillClass','Пополнить на '+(game.price-game.balance)+' ★',cls,true):
+        btn('payClass','Подтвердить · '+game.price+' ★',cls,true))+btn('recruitList','Назад'));
+  }
+  async function payClass(button,cls){
+    if(button.disabled)return;
+    button.disabled=true;
+    try{
+      const r=await send('reclass',{cls,price:game.price});
+      if(r?.changed){art.refresh();close();note('Второй герой · '+label(cls));}
+    }finally{button.disabled=false;}
   }
   function routeCard(cls,route,i,selectable){
-    const h=hero(),picked=h.cls===cls&&route.id===h.branch;
-    const nodes=route.nodes.map((n,j)=>{
-      const rank=picked?h.nodes[j]:0;
-      const lock=h.level<n.level?'Ур. '+n.level:j&&!h.nodes?.[j-1]?'Сначала предыдущий':'';
-      const tail=!picked?'с ур. '+n.level:rank===3?'Макс.':lock||(!h.insight?'Нет очков':btn('node','+1',j,true));
-      return '<div class="owTalent"><span><strong>'+escape(n.name)+(picked?' · '+rank+'/3':'')+
-        '</strong><br>'+escape(n.text)+'</span><small>'+tail+'</small></div>';
+    const h=hero(),picked=h.cls===cls&&route.id===h.branch,set=game.sets[cls]?.[i];
+    const nodes=Object.entries(route.nodes).map(([key,d])=>{
+      const rank=picked?h.skills[key]||0:0;
+      const train=picked&&selectable&&rank<d.max&&h.talent&&h.level>=d.unlock;
+      return '<div class="owTalent"><span><strong>'+escape(d.ru)+' · '+rank+'/'+d.max+
+        '</strong><br>'+escape(d.info(rank||1))+'</span><small>'+(train?btn('learnPath','+1',key,true):'с ур. '+d.unlock)+'</small></div>';
     }).join('');
-    const action=!selectable?'':h.level<2?'<small>Выбор со 2-го уровня</small>':
-      btn('path',picked?'Сбросить очки':h.branch?'Перейти на этот путь':'Выбрать путь',i,!picked);
-    return '<article class="owRoute'+(picked?' chosen':'')+'"><header>'+picture(cls,3*(i+1))+
-      '<div><strong>'+escape(route.name)+'</strong><br>'+escape(route.outfit)+'<p>'+
-      route.items.map(escape).join(' · ')+'</p></div></header>'+nodes+action+'</article>';
+    const action=!selectable||h.branch?'':h.level<art.pathLv(cls)?'<p>С уровня '+art.pathLv(cls)+'</p>':
+      btn('path','Выбрать путь',i,true);
+    return '<article class="owRoute'+(picked?' chosen':'')+'"><header>'+picture(cls,set?3*(i+1):'steel')+
+      '<div><strong>'+escape(route.ru)+'</strong><br>'+escape(route.desc)+
+      (set?'<p>'+escape(set.outfit)+' · '+set.items.map(escape).join(' · ')+'</p>':'')+'</div></header>'+nodes+action+'</article>';
   }
   function pathsPanel(cls=hero().cls,selectable=true){
-    const h=hero(),routes=game.paths[cls];
-    const hint=selectable?'Ур. '+h.level+' · свободных очков '+h.insight+' / 9':'Предпросмотр класса';
-    panel('Пути · '+label(cls),'<div class="owInsight">'+hint+'</div>'+
-      '<p>С 2-го по 10-й уровень даётся по очку за уровень. Первый талант изучается при выборе. Бонусы указаны за один ранг и действуют после открытия соответствующего навыка.</p>'+
-      '<p>На портретах полный комплект. Каждую вещь нужно добыть и надеть. Сменить путь и перераспределить очки можно бесплатно в деревне вне боя.</p>'+
+    const h=hero(),routes=art.paths[cls];
+    panel('Пути · '+label(cls),'<p>'+(selectable?'Общие очки умений · '+h.talent:'Предпросмотр класса')+
+      '. Путь открывается на уровне '+art.pathLv(cls)+'. Сброс доступен в Башне.</p>'+
       routes.map((route,i)=>routeCard(cls,route,i,selectable)).join('')+
       (selectable?btn('bag','К герою'):btn('select','К выбору',cls)));
   }
   function confirmPath(i){
-    const h=hero(),route=game.paths[h.cls][i];
-    const reason=h.branch?'Очки пути вернутся. Одно очко сразу пойдёт в первый талант.':
-      h.spec?'Это заменит старую специализацию.':'Первое очко пойдёт в талант «'+escape(route.nodes[0].name)+'».';
-    panel(escape(route.name),routeCard(h.cls,route,i,false)+
-      '<p>'+reason+' Уровень оружия и доспеха сохранится.</p>'+
+    const h=hero(),route=art.paths[h.cls][i];
+    panel(escape(route.ru),routeCard(h.cls,route,i,false)+
+      '<p>Путь станет общим для Башни и открытого мира.</p>'+
       btn('commitPath','Подтвердить',route.id,true)+btn('paths','Назад'));
   }
   async function changePath(cmd,data,button){
@@ -336,38 +357,36 @@
     button.disabled=true;
     const r=await send(cmd,data);
     button.disabled=false;
-    if(!r||!paper.contains(button)||!r.party.heroes[r.party.active].branch)return;
-    pathsPanel();
-    if(cmd==='node')paper.scrollTop=offset;
-    else flash=performance.now();
+    if(!r||!paper.contains(button))return;
+    pathsPanel();paper.scrollTop=offset;
   }
   function gearPanel(h){
-    const g=h.gear, routes=game.paths[h.cls],route=routes?.find(p=>p.id===h.branch)||routes?.[0];
-    const names=route?.items||['Оружие','Доспех'];
-    const pieces=g.filter(Boolean).length;
-    const title=route?escape(route.outfit)+' · '+pieces+'/2':'Снаряжение';
-    return '<article class="owEquipment"><strong>'+title+'</strong>'+
-      (route?'<p>Комплект меняется вместе с путём. Усиление сохраняется.</p>':'')+
-      names.map((name,i)=>{
-        const worn=g[i],next=h.pack?.[i],price=25*(worn+1);
-        const equip=next>worn?btn('equip','Надеть +'+next,i,true):'';
-        const train=worn||!party.active?worn===10?'Макс.':btn('train','Усилить · '+price+' зол.',i?'armor':'weapon'):'';
-        const image=route?picture(h.cls,(route===routes[1]?3:0)+i+1):'';
-        return '<div>'+image+'<span>'+escape(name)+' · '+(worn?'+'+worn:'нет')+'<br>'+equip+train+'</span></div>';
-      }).join('')+(party.active&&!pieces?'<p>Победи этим героем, чтобы добыть первую вещь.</p>':'')+'</article>';
+    const saved=art.profile(party.active);
+    const set=game.sets[h.cls]?.[art.paths[h.cls]?.[1]?.id===h.branch?1:0];
+    const worn=it=>saved.eq[it.slot]===it.uid;
+    return '<article class="owEquipment"><strong>'+escape(set?.outfit||'Снаряжение')+' · '+saved.inv.length+' предм.</strong>'+
+      (saved.inv.length?saved.inv.slice().reverse().sort((a,b)=>worn(b)-worn(a)).map(it=>{
+        const url=art.item(it.tid),stats=Object.entries(it.stats||{}).map(([k,v])=>escape(art.stat(k,v))).join(' · ');
+        return '<div>'+(url?'<img alt="" src="'+url+'">':'')+'<span>'+escape(art.itemName(it,h.cls))+
+          (it.up?' +'+it.up:'')+' · ур. '+Number(it.ilvl||1)+'<br>'+stats+'<br>'+(worn(it)?'Надето':btn('equip','Надеть',escape(String(it.uid)),true))+'</span></div>';
+      }).join(''):'<p>Первые две победы дадут оружие и броню. Ищи вещи и в тайниках.</p>')+'</article>';
   }
   function inventory(){
-    const h=hero(),routes=game.paths[h.cls],chosen=routes?.find(p=>p.id===h.branch);
-    panel('Походный набор',`${picture(h.cls,kit(h,party.active))} <strong>${label(h.cls)} · ур. ${h.level}</strong> · ${party.gold} золота
-    <p>Опыт ${h.xp} / ${h.need} · урон ${h.atk} · здоровье ${h.hp} / ${h.maxhp}<br>Победы ${h.kills} · поражения ${h.losses}</p>${bar(h.xp,h.need)}
-    ${h.tower?`<article>Башня · ур. ${h.tower.level} · опыт ${h.tower.xp}<br>${h.tower.kit.map(t=>art.item(t)).filter(Boolean).map(url=>'<img alt="" src="'+url+'">').join('')} +${h.tower.edge} урона · +${h.tower.armor} здоровья</article>`:''}
-    ${routes?'<article>'+btn('paths',(chosen?escape(chosen.name):'Два пути героя')+' · '+h.insight+' очк.','',true)+
-      (h.spec?' · '+(h.spec==='ward'?'Оплот':'Ярость'):'')+'</article>':''}
-    <article>Очки характеристик · ${h.points}<br>${btn('train','Сила '+h.power+' +','power')}${btn('train','Стойкость '+h.vitality+' +','vitality')}</article>
-    <h3>Навыки · очков таланта ${h.talent}</h3>${skillsPanel(h)}
-    ${routes?'':'<article>Специализация · '+(h.spec?h.spec==='ward'?'Оплот':'Ярость':h.level<2?'со 2-го уровня':btn('train','Оплот −2 урона','ward')+btn('train','Ярость +18%','fury'))+'</article>'}
-    ${gearPanel(h)}
-    <article>${party.heroes.length===2?btn('swap','Переключиться · '+label(party.heroes[1-party.active].cls),'',true):btn('choose','Выбрать второго героя')}</article>`);
+    const h=hero(),routes=art.paths[h.cls],chosen=routes?.find(p=>p.id===h.branch);
+    panel('Походный набор',picture(h.cls,kit(h,party.active))+' <strong>'+label(h.cls)+' · ур. '+h.level+'</strong> · '+party.gold+' золота'+
+      '<p>Опыт '+h.xp+' / '+h.need+' · атака '+h.atk+' · защита '+h.def+' · здоровье '+h.hp+' / '+h.maxhp+'</p>'+bar(h.xp,h.need)+
+      (routes?btn('paths',chosen?escape(chosen.ru):'Пути героя','',true):'')+
+      (party.heroes.length===2?btn('swap','Играть за героя · '+label(party.heroes[1-party.active].cls))+btn('recruitList','Сменить второй класс · '+game.price+' ★'):btn('choose','Выбрать второго героя'))+
+      '<h3>Умения · свободно '+h.talent+'</h3>'+skillsPanel(h)+gearPanel(h));
+  }
+  function travel(){
+    const bio=game.map.bio;
+    panel('Девять земель','<p>Последний удар по хранителю открывает следующую землю победителю и его клану. Участники получают добычу. Переход вне боя.</p>'+
+      btn('go','Вернуться в деревню',-1)+game.biomes.map((name,i)=>{
+        const open=game.access.includes(i);
+        return '<article class="owRegion r'+i+'"><strong>'+(i+1)+' · '+escape(name)+(bio===i?' · здесь':'')+
+          '</strong><p>'+escape(game.lords[i])+'</p>'+(open?btn('go','К лагерю хранителя',i,true):'Нужна победа · '+escape(game.lords[i-1]))+'</article>';
+      }).join(''));
   }
   function archive(){
     panel('Архив Создателей',`Расшифровано · ${party.found.filter(Boolean).length} / ${game.book.length}
@@ -396,6 +415,7 @@
     if(place.name==='gate'&&period!=='yes')return panel('Арка семи жил','Карта глубин, золото и опыт. '+btn('confirmUse','Отправиться'+(power?' · ⚡'+power.cost.expedition:''),place.i));
     const r=await send('use',{place:place.i,period});if(!r)return;
     if(r.place==='board')panel('Летопись Башни',Object.entries({today:'Сегодня',three:'3 дня',week:'7 дней',season:'Сезон',all:'Все времена'}).map(([v,t])=>{v=({three:'3',week:'7'})[v]||v;return btn('period',t,v,v===period);}).join('')+
+      '<details><summary>Башня · лучшие герои</summary>'+r.leaders.map((a,i)=>'<p>'+(i+1)+'. '+escape(a.name)+' · '+escape(a.cls)+' · ур. '+a.level+' · этаж '+a.floor+'</p>').join('')+'</details>'+
       (r.events.map(e=>`<article><details><summary>${escape(e.title)}</summary>${escape(e.detail)}<p>${new Date(e.moment*1000).toLocaleString('ru')}</p></details></article>`).join('')||'<p>За этот период записей пока нет.</p>'));
     else if(r.place==='elder')panel('Древние создатели',creatorCard('elder')+'Здоровье восстановлено. Ищи чертежи к западу от деревни.<br>'+btn('archive','Открыть архив'));
     else if(r.place==='scribe')panel('Древние создатели',creatorCard('scribe')+'Расшифровано записей · '+r.decoded+' / '+game.book.length+'<br>'+btn('archive','Открыть архив','',true));
@@ -404,9 +424,9 @@
   // Physical codes keep the same layout when the player switches between RU and EN.
   const keyStore='ember.ow.keys.v1';
   const defaults={up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',attack:'Space',swap:'Tab',
-    skill1:'Digit1',skill2:'Digit2',skill3:'Digit3',skill4:'Digit4',use:'KeyE',bag:'KeyI',map:'KeyM',menu:'Escape'};
+    skill1:'Digit1',skill2:'Digit2',skill3:'Digit3',skill4:'Digit4',skill5:'Digit5',skill6:'Digit6',use:'KeyE',bag:'KeyI',map:'KeyM',menu:'Escape'};
   const names={up:'Вверх',down:'Вниз',left:'Влево',right:'Вправо',attack:'Атака',swap:'Смена героя',
-    skill1:'Навык 1',skill2:'Навык 2',skill3:'Навык 3',skill4:'Пассивный навык',use:'Действие',bag:'Герои',map:'Карта',menu:'Меню'};
+    skill1:'Навык 1',skill2:'Навык 2',skill3:'Навык 3',skill4:'Пассивный навык',skill5:'Навык пути',skill6:'Высшее умение',use:'Действие',bag:'Герои',map:'Карта',menu:'Меню'};
   const keyNames={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'Пробел',Escape:'Esc',
     ShiftLeft:'L Shift',ShiftRight:'R Shift',Backquote:'~',Minus:'−',Equal:'=',BracketLeft:'[',BracketRight:']',
     Semicolon:';',Quote:"'",Comma:',',Period:'.',Slash:'/',Backslash:'\\',Backspace:'⌫',NumpadAdd:'Num +',NumpadSubtract:'Num −'};
@@ -416,6 +436,7 @@
   let bindings={...defaults},binding=null;
   try{
     const saved=JSON.parse(localStorage.getItem(keyStore));
+    if(saved){for(const id of ["skill5","skill6"])if(!saved[id])saved[id]=[defaults[id],"KeyZ","KeyX","KeyC","KeyV"].find(code=>!Object.values(saved).includes(code));}
     if(saved&&actions.every(a=>validKey(saved[a])&&(a==='menu'||saved[a]!=='Escape'))&&
       new Set(actions.map(a=>saved[a])).size===actions.length)
       bindings=Object.fromEntries(actions.map(a=>[a,saved[a]]));
@@ -426,6 +447,7 @@
     for(const [idName,action] of [['owHero','bag'],['owMenu','menu'],['owMap','map'],['owSwap','swap']])
       id(idName).title=names[action]+' · '+keyLabel(bindings[action]);
     id('owSpells').querySelectorAll('button').forEach((el,i)=>{
+      if(i>4&&!bindings['skill'+i])return;
       const key=keyLabel(bindings[i?'skill'+i:'attack']);
       el.dataset.key=key;el.title=(el.getAttribute('aria-label')||'')+' · '+(i?key:'ЛКМ или '+key);
     });
@@ -482,7 +504,7 @@
     const pc=EmberFS.desktop(),shortcut=a=>names[a]+(pc?' · '+escape(keyLabel(bindings[a])):'');
     const info=pc?['up','left','down','right'].map(a=>escape(keyLabel(bindings[a]))).join(' ')+' · движение, ЛКМ · удар, '+
       escape(keyLabel(bindings.use))+' · действие.':'Удерживай атаку для серии по ближайшей цели.';
-    panel('Долина Создателей',btn('bag',shortcut('bag'))+btn('map',shortcut('map'))+btn('archive','Архив Создателей')+
+    panel(land.title,btn('travel','Девять земель','',true)+btn('bag',shortcut('bag'))+btn('map',shortcut('map'))+btn('archive','Архив Создателей')+
       btn('projects','Проекты клана')+(pc?btn('controls','Управление','',true):'')+
       btn('fs',EmberFS.active()?'Выйти из полного экрана':'Полный экран')+
       '<p>'+info+'</p><input id="owSay" maxlength="60" placeholder="Сказать рядом">'+btn('say','Сказать')+
@@ -492,7 +514,7 @@
     panel('Карта долины','<strong>'+land.title+'</strong> · '+Math.round(actor.x)+', '+Math.round(actor.y)+
       '<canvas id="owChart" aria-label="Исследованные земли"></canvas>'+
       '<p>Белая точка — ты. Голубые — игроки, красные — враги, золотые — места интереса. Туман скрывает неизведанные земли.</p>'+
-      btn('map','Рядом','',!wide&&!history)+btn('wide','Окрестности','',wide)+btn('atlas','Мой путь','',!!history));
+      btn('travel','Хранители и переходы','',true)+btn('map','Рядом','',!wide&&!history)+btn('wide','Окрестности','',wide)+btn('atlas','Мой путь','',!!history));
     land.chart(id('owChart'),wide,game,history);
   }
   let swapping=false;
@@ -514,12 +536,17 @@
       talk:()=>{const [i,n]=v.split('-').map(Number),p=closest();if(p.i===i&&distance(p)<=42)conversation(p,n);},
       confirmUse:()=>{if(+v===closest().i)interact('yes');},period:()=>interact(v),
       say:()=>{send('say',{text:id('owSay').value});close();},
-      select:()=>panel(label(v),picture(v,'bare')+escape(({orc:'Топор, толстая шкура и боевой клич',vampire:'Клинок, рой летучих мышей и жажда крови'})[v]||art.classes[v].role)+'<br>'+(game.paths[v]?btn('previewPaths','Пути и комплекты',v):'')+btn('create','Выбрать навсегда',v,true)+btn('choose','Назад')),
+      select:()=>panel(label(v),picture(v,'bare')+escape(({orc:'Топор, толстая шкура и боевой клич',vampire:'Клинок, рой летучих мышей и жажда крови'})[v]||art.classes[v].role)+'<br>'+(art.paths[v]?btn('previewPaths','Пути и комплекты',v):'')+btn('create','Выбрать героя',v,true)+btn('choose','Назад')),
       create:async()=>{if(await send('create',{cls:v}))close();},
       paths:()=>pathsPanel(),previewPaths:()=>pathsPanel(v,false),path:()=>confirmPath(+v),
-      commitPath:()=>changePath('path',{key:v},button),node:()=>changePath('node',{index:+v},button),
+      commitPath:()=>changePath('path',{key:v},button),learnPath:()=>changePath('train',{what:v},button),
+      fillClass:async()=>{button.disabled=true;const need=game.price-game.balance;
+        await art.pay(need);const bal=await art.starBalance();
+        if(game&&paper.contains(button)){game.balance=bal;replacement(v);}},
+      recruitList:()=>choose(true),replace:()=>replacement(v),payClass:()=>payClass(button,v),
+      travel,go:async()=>{if(await send('travel',{destination:+v})){close();note(land.title);}},
       equip:async()=>{if(await send('equip',{slot:+v}))inventory();},
-      train:async()=>{if(await send('train',{what:/^\d$/.test(v)?+v:v}))inventory();},
+      train:async()=>{if(await send('train',{what:v}))inventory();},
       give:async()=>{button.disabled=true;if(await send('give',{project:+v}))projects();else button.disabled=false;},
       exchange:()=>panel('Обмен пропусков','Будут использованы все пропуски · '+power.skips+'. Новый резерв · '+(power.reserve+power.skips*power.rate)+' ⚡<br>'+btn('convert','Подтвердить',power.skips)),
       convert:()=>pay(k,{quote:+v},button),refill:()=>pay(k,{},button),
@@ -564,7 +591,7 @@
         if(now-e.zap<.3)bolt(sx,sy-19,e.tx,e.ty-10,now-e.zap);
         spark(sx,sy-23-Math.sin(now*6)*2,color,2);
       }else if(e.ally){
-        const f=art.ally(e.ally,now);if(!f)continue;
+        const f=e.ally==='wax'?art.hero(a.cls||hero().cls,'idle',now,0,0):art.ally(e.ally,now);if(!f)continue;
         for(let i=0;i<e.n;i++){
           const phase=now*2+i*6.28/e.n,leap=now-e.zap<.45?Math.sin((now-e.zap)*7):0;
           const sx=x+(leap?(e.tx-x)*leap:0)+Math.cos(phase)*17;
@@ -584,6 +611,35 @@
   function castFx(cls,b,x,y,age){
     const a=art.skills[b.id]?.act||{},proj=b.id==='basic'?art.classes[cls].proj:a.proj||(a.k==='bolt'?'arcane':null);
     const p=Math.min(1,Math.max(0,age/.34)),tx=b.x,ty=b.y;
+    const id=b.id;
+    if(proj==='bullet'){
+      const twin=id==='pg_twin',fan=id==='pg_fan',fused=id==='pg_fuse'||id==='L_p_dead'||id==='L_g_headshot';
+      const n=twin?2:fan?Math.max(4,b.n||4):1;
+      const dx=tx-x,dy=ty-y+6,len=Math.hypot(dx,dy)||1;
+      const ux=dx/len,uy=dy/len;
+      for(let j=0;j<n;j++){
+        const progress=Math.min(1,Math.max(0,(age-(twin?j*.095:0))/.24));
+        if(!progress)continue;
+        const across=(j-(n-1)/2)*(fan?13:6);
+        const mid=x+ux*10-uy*across*.42,top=y-15+uy*10+ux*across*.42;
+        const end=b.extra?.[j-1]||[tx-uy*across,ty+ux*across];
+        const tint=fused?'#ff623f':fan?'#ffb346':'#ffd468';
+        for(let i=0;i<(fused?32:11);i++){
+          const d=Math.max(0,progress-i*.024);
+          spark(mid+(end[0]-mid)*d,top+(end[1]-10-top)*d,i<2?'#fffbd9':tint,i===0||fused?3:1);
+        }
+        if(progress<.52)for(let k=-3;k<=3;k++)spark(mid+k*ux,top+k*uy,tint,5-Math.abs(k));
+        if(progress>.72)for(let k=0;k<8;k++)spark(end[0]+Math.cos(k*2.4)*progress*8,end[1]-10+Math.sin(k*2.4)*progress*8,tint,2);
+      }
+      return;
+    }
+    if(a.type==='ult'){
+      for(let i=0;i<12;i++){
+        const u=i*.524+p*2,r=6+29*p;
+        spark(tx+Math.cos(u)*r,ty-10+Math.sin(u)*r*.6,i%2?'#fff2bb':'#af8cff',3);
+      }
+      return ring(tx,ty-10,6+22*p,'#ffb966');
+    }
     if(proj==='lightning')return bolt(x,y-17,tx,ty-9,age);
     if(proj){
       const color=colors[proj]||'#fff3bd';
@@ -594,7 +650,11 @@
         }
       }
     }else if(b.id==='basic'){
-      return;
+      const angle=Math.atan2(ty-y+5,tx-x);
+      for(let i=0;i<12;i++){
+        const u=angle-1.1+p*2.2-i*.068;
+        spark(x+Math.cos(u)*17,y-14+Math.sin(u)*14,i<4?'#fff8cd':'#b4b1d1',i<3?2:1);
+      }
     }else if(a.type==='aoe'||a.k==='cres'||a.k==='wave'||a.type==='fbloom'||a.type==='fsleep'){
       const sleep=a.type==='fsleep';
       ring(sleep?tx:x,sleep?ty-9:y-8,a.r*p,sleep?'#dc9aff':a.k==='cres'?'#e7fbff':'#fed583');
@@ -606,11 +666,11 @@
     }
   }
   function attack(skill){
-    if(!party||swapping||!shade.hidden)return;
-    const h=hero(),s=skill?skillsOf(h)[skill-1]:null;
+    if(!party||swapping||!shade.hidden||skill>=hero().ranges.length)return;
+    const h=hero(),s=skill>4?art.skills[h.extra[skill-5]]:skill?skillsOf(h)[skill-1]:null;
     if(skill===4)return panel('Навыки · '+label(h.cls),'Очки таланта · '+h.talent+skillsPanel(h));
     if(attackBusy||offline||h.dead)return;
-    if(s&&h.level<s.unlock)return note(s.ru+' · с уровня '+s.unlock);
+    if(s&&!h.skills[s.id])return inventory();
     if(h.ready[skill]>serverNow()||party.next>serverNow())return;
     const reach=h.ranges[skill];
     const valid=reach?game.mobs.filter(m=>m.hp>0&&distance(m)<=reach):[];
@@ -622,13 +682,27 @@
     attackBusy=true;swing=performance.now();
     actor.target={id:s?.id||'basic',x:target?.x??actor.x,y:target?.y??actor.y};
     if(s)note(s.ru);
+    const shot=s?.act?.proj||(!skill&&art.classes[h.cls].proj);
+    art.play(shot==='bullet'?(s?.act?.n?'owVolley':'owGun'):shot==='lightning'||s?.act?.type==='totem'?'owThunder':shot||s&&!['strike','multi','dash'].includes(s.act.type)?'owSpell':'swing');
     send('hit',target?{mob:target.id,skill}:{skill}).then(r=>{
       if(tag!==generation)return;
       attackBusy=false;
       if(!r||h.cls!==hero().cls)return;
       actor.target=r.party.cast;
-      if(target&&r.damage){hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
+      if(target&&r.damage){if(!shot)art.play('owClash');hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
     });
+  }
+  let nextStep=0,nextBird=0,nextWater=0,nextMob=0;
+  function ambient(t,walk){
+    if(!art.sound()||document.hidden||!shade.hidden)return;
+    if(walk&&t>nextStep){nextStep=t+260;art.play('owStep');}
+    if(t>nextWater){nextWater=t+570;if(land.water)art.play('owWater');}
+    if(t>nextBird){nextBird=t+5200+Math.random()*6100;if([0,2,3,6].includes(game.map.bio))art.play('owBird');}
+    if(t>nextMob){
+      const m=game.mobs.find(a=>a.angry&&a.hp&&distance(a)<116);
+      nextMob=t+(m?2200:340);
+      if(m)art.play(['rat','slime','spider'].includes(m.sprite)?'owHiss':'owGrowl');
+    }
   }
   function draw(t=performance.now()){
     if(!ui.active)return;
@@ -646,6 +720,7 @@
     const oldX=actor.x,oldY=actor.y,dt=land.frame(t,vx,vy);
     updateInteraction();
     const walk=!!(vx||vy)&&Math.hypot(actor.x-oldX,actor.y-oldY)>.01;
+    ambient(t,walk);
     if(vx&&t-swing>320)face=Math.sign(vx);
     if(moving&&land.moving&&!sending&&t-lastSend>=145)tick();
     if(moving&&(held||keys.attack))attack(0);
@@ -704,8 +779,18 @@
       q.fillStyle='#0c102066';q.fillRect(x-9,y-2,18,4);
       const sprite=x>actor.x?frame.flip:frame.c;
       if(actor.victim?.id===m.id&&t-hitTime<85)q.filter='brightness(2)';
-      q.drawImage(sprite,x-Math.floor(frame.w/2),y-frame.h);q.filter='none';
-      const top=y-frame.h-5;
+      const boss=m.kind==='lord',scale=boss&&frame.h<48?2:1;
+      q.drawImage(sprite,x-Math.floor(frame.w*scale/2),y-frame.h*scale,frame.w*scale,frame.h*scale);q.filter='none';
+      const top=y-frame.h*scale-5;
+      if(boss){
+        const color=['#f9a35a','#97e7fd','#f1a4eb','#96db95','#ff653a','#eeba67','#66ffe0','#bc80f3','#ffefae'][m.bio];
+        ring(x,y,32,color);
+        for(let i=0;i<7;i++)spark(x+Math.cos(time+i*.898)*23,top+14+(time*16+i*7)%28,color,2);
+        text(x,top-16,m.title,color);
+        text(x,top-3,Math.ceil(m.hp)+' / '+m.maximum+' · '+m.fighters+' бойц.',color);
+        q.fillStyle='#2e152d';q.fillRect(x-36,top,72,4);q.fillStyle=color;q.fillRect(x-35,top+1,Math.ceil(70*m.hp/m.maximum),2);
+        continue;
+      }
       q.fillStyle='#31192b';q.fillRect(x-13,top,26,3);q.fillStyle='#ef6b52';q.fillRect(x-12,top+1,Math.ceil(24*m.hp/m.maximum),1);
       const price=power&&!m.paid?power.cost[m.kind]:0;
       text(x,top-3,(m.angry?'! ':'')+(m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru),m.angry?'#ff8b67':'#ffd3ab',price);

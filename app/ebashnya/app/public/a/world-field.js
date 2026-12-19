@@ -110,6 +110,21 @@ window.worldField = (art,start) => {
         continue;
       }
       q.drawImage(terrain(z),x,y);
+      const time=performance.now()/1000;
+      for(const [a,b,r,s,k] of z.blocks){
+        if(k!=='lake'||x+a>left+w||x+a+r<left||y+b>top+h||y+b+s<top)continue;
+        q.fillStyle=z.biome===4?'#ffcd71':'#92d7df';
+        for(let i=0;i<9;i++){
+          const phase=(time*.7+i*.37)%1;
+          q.fillRect(x+a+8+(i*29+Math.floor(phase*6))%(r-20),y+b+5+(i*13)%(s-10),1+Math.floor(5*Math.sin(phase*Math.PI)),1);
+        }
+      }
+      q.fillStyle=['#ffc16a','#fafbff','#ffabee','#aaffe4','#ff7437','#edd67e','#84e6ff','#d7a2ff','#fff1a7'][Math.max(0,z.biome)];
+      for(let i=0;i<120;i++){
+        const sx=x+(i*73+Math.floor(6*Math.sin(time+i))+20)%map.width;
+        const sy=y+(i*31+Math.floor(time*(z.biome===1?10:2))+z.seed)%map.height;
+        if(sx>left&&sy>top&&sx<left+w&&sy<top+h&&Math.sin(i+time)>.25)q.fillRect(sx,sy,1,1);
+      }
     }
   }
   function known(z,col,row){
@@ -178,6 +193,10 @@ window.worldField = (art,start) => {
     g.restore();
   }
   return {frame,take,restore,accept,sample,draw,chart,render,
+    get water(){
+      const z=area(pos.x,pos.y);
+      return !!z?.blocks.some(([a,b,w,h,k])=>k==='lake'&&Math.hypot(Math.max(0,Math.abs(pos.x-z.i*map.width-a-w/2)-w/2),Math.max(0,Math.abs(pos.y-z.j*map.height-b-h/2)-h/2))<65);
+    },
     get places(){return places;},get zone(){return [map.i,map.j];},
     get title(){return area(pos.x,pos.y)?.title||'';},
     get moving(){return pending.length>0;}};

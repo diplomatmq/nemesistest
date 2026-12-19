@@ -54,6 +54,12 @@ const params=signed(user);
     await page.route('**/*',r=>r.request().resourceType()!=='media'&&r.request().url().startsWith('http://127.0.0.1:18763/')?r.continue():r.abort());
     await page.addInitScript(({initData,user,desktop})=>{
       const events={};
+      window.audioEvents=[];
+      const setValue=AudioParam.prototype.setValueAtTime;
+      AudioParam.prototype.setValueAtTime=function(value,when){
+        if(value>=80)window.audioEvents.push(value);
+        return setValue.call(this,value,when);
+      };
       window.fsCalls=[];
       window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:desktop?'tdesktop':'android',
         isVersionAtLeast:v=>desktop?Number(v)<=8:v==='6.1',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},
@@ -140,36 +146,84 @@ const params=signed(user);
     await page.waitForSelector('#owScene',{state:'visible'});
     if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
       Buffer.from(await page.evaluate(()=>window.preview),'base64'));
+    if(process.env.OW_GUNS){
+      if(await page.isVisible('#owShade'))await action('close');
+      await page.evaluate(()=>{
+        const ctx=document.querySelector('#owScene').getContext('2d'),fill=ctx.fillRect.bind(ctx);
+        window.flashes={};
+        ctx.fillRect=(...args)=>{if(['#ffd468','#ffb346','#ff623f'].includes(ctx.fillStyle)){
+          window.flashes[ctx.fillStyle]=true;
+        }return fill(...args);};
+      });
+      for(const [i,color] of ['#ffd468','#ffb346','#ff623f'].entries()){
+        const hit=page.waitForResponse(r=>r.url().endsWith('/api/world')&&r.request().postDataJSON().cmd==='hit');
+        await page.keyboard.press(String(i+1));
+        await page.waitForTimeout(110);
+        await screenshot('ow-pg-'+i);
+        const result=await (await hit).json();
+        assert.ok(result.ok&&result.damage);
+        assert.ok(await page.evaluate(k=>window.flashes[k],color));
+        await page.waitForTimeout(400);
+      }
+      const sounds=await page.evaluate(()=>window.audioEvents);
+      console.log('Audio frequencies',sounds.slice(-22));
+      assert.ok(sounds.includes(88)&&sounds.includes(191)&&sounds.includes(175));
+      assert.deepEqual(errors,[]);
+      console.log('PASS three pistol attacks, particles, sound and damage');
+      return;
+    }
     if(process.env.OW_LOADOUT){
       const cls=process.env.OW_LOADOUT;
-      const waitForOutfit=async n=>{
-        await page.waitForResponse(async r=>r.url().endsWith('/api/world')&&
-          (await r.json()).party?.heroes[1]?.outfit===n);
-      };
-      await click('#owHero');await action('equip');await waitForOutfit(1);
-      await action('equip');await waitForOutfit(3);
-      await action('paths');
-      await page.locator('.owRoute').last().waitFor();
+      await click('#owHero');
+      await page.locator('.owEquipment').waitFor();
+      await screenshot('ow-gear-'+cls);
+      for(let i=0;i<2;i++){
+        const update=page.waitForResponse(r=>r.url().endsWith('/api/world')&&r.request().postDataJSON().cmd==='equip');
+        await action('equip');assert.ok((await (await update).json()).ok);
+        await page.waitForTimeout(300);
+      }
+      assert.equal(state.party.heroes[1].outfit,3);
+      await action('paths');await page.locator('.owRoute').last().waitFor();
       assert.equal(await page.locator('.owTalent').count(),6);
       await screenshot('ow-branches-'+cls);
       await click('[data-do=path][data-value="1"]');await action('commitPath');
-      await waitForOutfit(6);
       await page.waitForSelector('.owRoute.chosen');
-      await action('node');
-      await page.getByText(/свободных очков 7/).waitFor();
-      assert.deepEqual(state.party.heroes[1].nodes,[2,0,0]);
-      await screenshot('ow-upgrade-'+cls);
+      await action('learnPath');await page.waitForTimeout(450);
+      assert.equal(state.party.heroes[1].talent,9);
+      assert.equal(state.party.heroes[1].outfit,6);
       await action('close');await page.waitForTimeout(500);
       await screenshot('ow-dressed-'+cls);
-      await click('#owHero');await action('paths');
-      await click('[data-do=path][data-value="0"]');await action('commitPath');
-      await waitForOutfit(3);
-      assert.deepEqual(state.party.heroes[1].gear,[4,5]);
-      assert.deepEqual(state.party.heroes[1].nodes,[1,0,0]);
-      await action('close');await page.waitForTimeout(500);
-      await screenshot('ow-set-one-'+cls);
+      await click('#owMenu');await action('travel');
+      await screenshot('ow-regions');
+      await click('[data-do=go][data-value="0"]');await page.waitForTimeout(600);
+      assert.ok(state.mobs.some(m=>m.kind==='lord'));
+      await walk('d',p=>p.x>2470,12000);
+      await screenshot('ow-lord');
+      await page.keyboard.press('Escape');await action('exit');
+      await page.waitForSelector('#ow',{state:'hidden'});
+      await click('[data-tab=hero]');
+      await click('[data-act=tower-swap]');
+      await page.locator('#v-hero .hclass').filter({hasText:'Паладин'}).waitFor();
+      await page.waitForTimeout(1400);await screenshot('ow-tower-second');
+      await click('#v-hero [data-act=learn][data-id=holy_light]');
+      await click('[data-act=tower-swap]');
+      await page.locator('#v-hero .hclass').filter({hasText:'Рыцарь'}).waitFor();
+      await click('[data-tab=tower]');await click('#owEntry');
+      await page.waitForSelector('#owScene',{state:'visible',timeout:11000});
+      assert.equal(state.party.heroes[1].levels[0],1);
+      const paladin=state.party.heroes[1];
+      await page.evaluate(()=>window.testBack());await page.waitForSelector('#ow',{state:'hidden'});
+      await click('[data-tab=hero]');await click('[data-act=tower-swap]');
+      await page.locator('#v-hero .hclass').filter({hasText:'Паладин'}).waitFor();
+      const atk=await page.locator('#v-hero .st').filter({hasText:'Атака'}).first().locator('.v').innerText();
+      assert.equal(Number(atk),paladin.atk);
+      await click('[data-tab=tower]');
+      const fight=page.waitForResponse(r=>r.url().endsWith('/api/fight/go'));
+      await click('#btnFight');
+      assert.ok((await (await fight).json()).ok);
+      await page.waitForTimeout(1400);await screenshot('ow-tower-fight');
       assert.deepEqual(errors,[]);
-      console.log('PASS mobile path, equipment and respec',cls);
+      console.log('PASS unified Tower, equipment, path and gate',cls);
       return;
     }
     if(await page.isVisible('[data-do=select]')){
@@ -206,6 +260,7 @@ const params=signed(user);
         await screenshot('ow-hero-'+cls);
         await walk('w',p=>p.y<328);
         await walk('s',p=>p.y>367);
+        await click('#owHero');await action('train');await page.waitForTimeout(400);await action('close');
         await page.keyboard.press('1');await page.waitForTimeout(450);
         await screenshot('ow-action-'+cls);
         assert.deepEqual(errors,[]);
@@ -343,6 +398,7 @@ const params=signed(user);
     await page.keyboard.press('Tab');await page.waitForTimeout(500);
     assert.equal(state.party.active,1);
     assert.deepEqual(await slots(),['basic','sh_thunder','sh_rage','sh_life','sh_voice']);
+    await click('#owHero');await action('train');await page.waitForTimeout(500);await action('close');
     await page.keyboard.press('1');await page.waitForTimeout(500);
     assert.equal(state.party.effects[0].tk,'thunder');
     await screenshot('ow-totem');
@@ -355,8 +411,8 @@ const params=signed(user);
     assert.deepEqual(await slots(),['basic','bash','guard','holy_blade','bastion']);
     await page.waitForTimeout(1500);await page.keyboard.press('Tab');await page.waitForTimeout(500);
     assert.equal(state.party.active,1);
-    await page.keyboard.press('i');await action('train');await page.waitForTimeout(400);
-    assert.equal(state.party.heroes[1].power,1);
+    await page.keyboard.press('i');await page.waitForTimeout(400);
+    assert.equal(state.party.heroes[1].skills.sh_thunder,1);
     await action('close');
     await walk('w',p=>p.y<=324);
     await click('#owUse');await page.getByText('Летопись Башни',{exact:true}).first().waitFor();

@@ -25,6 +25,8 @@ sv = dict(v=1, name="Тест", level=12, xp=0, gold=200, room=51, maxCleared=50
           st=dict(wins=50, losses=0, kills=100, bosses=1, items=0, legend=0, goldTotal=200),
           cdEnd=0,cdStart=0,hpAfter=None,shop=None,uid=1,sound=False,skills={},cls="knight",
           owner=u["id"],boost=0,path=None,stars=0,starsMig=1,tourDone=1,gen=1,savedAt=int(time.time()*1000))
+if os.environ.get("OW_GUNS"):
+    sv.update(cls="pistoleer",skills=dict(pg_twin=3,pg_fan=3,pg_fuse=3,pg_drum=3),sound=True)
 with s.db_lock:
     if os.environ.get("OW_DESKTOP"):
         # Emulate an old account with a corrected record, still in room 53.

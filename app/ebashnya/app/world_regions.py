@@ -7,7 +7,40 @@ from energy import check
 
 W, H, EDGE = 960, 720, 1024
 SPEED = 90
-BIOMES = ("Медный бор", "Иней", "Вересковая пустошь", "Соляные топи", "Тлеющий разлом")
+BIOMES = ("Медный бор", "Иней", "Вересковая пустошь", "Соляные топи", "Тлеющий разлом",
+          "Янтарные дюны", "Лазурные сады", "Обсидиановая ночь", "Венец Создателей")
+LORDS = ("Корневой исполин","Ледяной дозорный","Король пустоши","Болотный идол","Пепельный исполин",
+         "Золотой страж","Хранитель приливов","Чёрный архонт","Последний Создатель")
+LORD_ART = ("minotaur","lich","king","spiderq","firelord","worm","spirit","abyss","statue")
+
+# A central continent and eight wide strips to the east. Travel between them
+# only at a server-authorized waystone. All use distinct shared coordinates.
+def biome(i):
+    return min(8,max(0,(i+64)//128))
+
+
+def anchor(n):
+    return min(EDGE-1,n*128+2)
+
+
+def bounds(n):
+    return (-EDGE if not n else n*128-64, EDGE if n==8 else n*128+63)
+
+
+def access(db,uid,cid):
+    rows=db.execute("SELECT destination FROM ow_passage WHERE owner IN (?,?)",
+                    ("u:"+str(uid),"c:"+str(cid) if cid else "-")).fetchall()
+    return sorted({0,*(r[0] for r in rows)})
+
+
+def award(db,uid,cid,n):
+    if n>=8:
+        return
+    for owner in ["u:"+str(uid)]+(["c:"+str(cid)] if cid else []):
+        db.execute("INSERT INTO ow_passage(owner,destination) VALUES(?,?) ON CONFLICT(owner,destination) DO NOTHING",
+                   (owner,n+1))
+
+
 TYPES = ("slime", "rat", "skeleton", "goblin", "spider", "orc", "cultist", "ghost", "golem", "sguard")
 
 
@@ -31,7 +64,8 @@ def neighbors(i, j):
 def wild(i, j):
     seed = (address(i,j)*2654435761 + 1013904223) & 0xffffffff
     rng = random.Random(seed)
-    biome = rng.randrange(len(BIOMES))
+    rng.randrange(5)  # retain the original coordinate sequence
+    bio = biome(i)
     x, y = i*W, j*H
     blocks, spawns, places = [], [], []
     # Keep both central roads clear and connect paths across region borders.
@@ -41,13 +75,15 @@ def wild(i, j):
             kind = rng.choice(("wall", "wall", "lake", "lake", "house"))
             blocks.append([left, top, rng.randint(55, 96), rng.randint(35, 75), kind])
             rank = rng.choice(("mob", "mob", "champion", "mini" if b == 472 else "mob"))
-            typ = TYPES[rng.randrange(8,10) if rank == "mini" else (rng.randrange(6)+biome)%8]
+            typ = TYPES[rng.randrange(8,10) if rank == "mini" else (rng.randrange(6)+bio)%8]
             spawns.append((x+left+35, y+top+117, typ, rank))
     for a,b in ((225,310),(725,410)):
         spawns.append((x+a,y+b,rng.choice(TYPES[:6]),"mob"))
     for a,b in ((244,160),(690,550)):
         places.append([a+rng.randrange(25),b+rng.randrange(23),"cache","Тайник"])
-    return dict(i=i,j=j,seed=seed,biome=biome,title=BIOMES[biome],base=address(i,j),
+    if i==anchor(bio) and j==0:
+        spawns.append((x+626,y+350,LORD_ART[bio],"lord"))
+    return dict(i=i,j=j,seed=seed,biome=bio,title=BIOMES[bio],base=address(i,j),
                 blocks=blocks,places=places), spawns
 
 
@@ -59,6 +95,7 @@ def region(i,j,home):
 
 
 def walk(p,dx,dy,seconds,home):
+    start=biome(cell(p)[0])
     length=max(1,math.hypot(dx,dy))
     steps=max(1,math.ceil(seconds*SPEED/5))
     stride=seconds*SPEED/length/steps
@@ -69,6 +106,9 @@ def walk(p,dx,dy,seconds,home):
             old=p[axis]
             p[axis]=max(-EDGE*size+9,min((EDGE+1)*size-9,old+delta*stride))
             i,j=cell(p)
+            if biome(i)!=start:
+                p[axis]=old
+                continue
             x,y=p["x"]-i*W,p["y"]-j*H
             blocks=wild(i,j)[0]["blocks"] if i or j else home["blocks"]
             if any(a-6<x<a+w+6 and b-5<y<b+h+5 for a,b,w,h,_ in blocks):
@@ -106,7 +146,7 @@ def explore(db,uid,p,home,out,refresh):
             if (x-ax)**2+(y-ay)**2>10:
                 continue
             u,v=x//30,y//24
-            if abs(u)>EDGE or abs(v)>EDGE:
+            if abs(u)>EDGE or abs(v)>EDGE or biome(u)!=biome(i):
                 continue
             key=address(u,v)
             changes[key]=changes.get(key,0)|(1<<((y%24)*30+x%30))
@@ -121,8 +161,8 @@ def explore(db,uid,p,home,out,refresh):
             seen[key]=new
     out["fog"]=seen
     if refresh:
-        out["map"]=dict(width=W,height=H,edge=EDGE,speed=SPEED,i=i,j=j,
-                        zones=[region(a,b,home) for a,b in neighbors(i,j)])
+        out["map"]=dict(width=W,height=H,edge=EDGE,speed=SPEED,i=i,j=j,bio=biome(i),
+                        zones=[region(a,b,home) for a,b in neighbors(i,j) if biome(a)==biome(i)])
 
 
 def peers(db,uid,p,now):

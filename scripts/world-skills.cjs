@@ -3,7 +3,23 @@ const fs=require('node:fs'),path=require('node:path');
 const app=path.join(__dirname,'../app/ebashnya/app');
 const html=fs.readFileSync(path.join(app,'public/index.html'),'utf8');
 const logic=html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
-const {CLASSES,SKILLS}=new Function(logic+';return Logic;')();
+const L=new Function(logic+';return Logic;')();
+const {CLASSES,SKILLS}=L;
+if(process.argv.includes('--cases')){
+  const cases=[];
+  for(const [id,d] of Object.entries(SKILLS)){
+    if(d.kind!=='active')continue;
+    const cls=d.pcls||d.lcls||Object.keys(CLASSES).find(k=>CLASSES[k].skills.includes(id));
+    if(!cls)continue; // six retired spells have no playable class
+    const skills=Object.fromEntries(CLASSES[cls].skills.map(key=>[key,1]));
+    skills[id]=1;
+    const save={cls,level:150,xp:0,skills,inv:[],eq:{},path:d.path||null};
+    const s=L.heroStats(150,[],skills,cls,save.path);
+    cases.push({id,save,atk:s.atk,hp:s.hp,def:s.def});
+  }
+  fs.writeFileSync(1,JSON.stringify(cases));
+  process.exit(0);
+}
 const lines=[];
 for(const [id,c] of Object.entries(CLASSES)){
   const skills=c.skills.map(key=>{

@@ -66,7 +66,11 @@ window.worldLand = function(map, art) {
     [['#8499ad','#94adc1','#a2bdcd'],['#294655','#5a8595','#d7ecf2'],'#e6f4fa'],
     [['#493556','#533e5e','#62496c'],['#432849','#71436e','#c27eb7'],'#ea98bf'],
     [['#1a353c','#203f40','#244747'],['#163437','#285551','#5da982'],'#80f2c9'],
-    [['#352635','#402b37','#4a3339'],['#362337','#6c3540','#ba4a37'],'#ff7236']
+    [['#352635','#402b37','#4a3339'],['#362337','#6c3540','#ba4a37'],'#ff7236'],
+    [['#896343','#ab8057','#bc9259'],['#535336','#89823f','#d2ba55'],'#ffdd87'],
+    [['#203959','#254964','#2b526f'],['#163848','#217173','#61d8b8'],'#8bffed'],
+    [['#211d36','#2a2342','#342649'],['#352241','#5f3971','#935da8'],'#d393fc'],
+    [['#5f5973','#746989','#867c94'],['#323852','#626d96','#bbd0ea'],'#ffeb99']
   ][home?3:biome];
   c.width=map.width;c.height=map.height;q.imageSmoothingEnabled=false;
   const ink='#161622', rock='#67627a', light='#9690a1', gold='#f5c46b', wood='#704334';
@@ -104,6 +108,36 @@ window.worldLand = function(map, art) {
        !map.places.some(([a,b])=>Math.hypot(x-a,y-b)<36))pine(x,y);
     else q.drawImage(R()<.85?props.rock:props.bones,x,y);
   });
+  // Pixel clusters are baked once per region. Wind, moths and ripples are
+  // drawn on top only in the visible area.
+  const flora=home?['#1b3032','#41694c','#84a556']:tree;
+  function crystal(x,y,h){
+    for(let i=0;i<h;i++){
+      const n=Math.min(3,1+Math.floor((h-i)/2));
+      p(x-n,y-i,n*2,1,ink);p(x-n+1,y-i,n,1,flora[2]);p(x+1,y-i,n-1,1,flora[1]);
+    }
+    p(x,y-h,1,2,glint);
+  }
+  scatter(620,960,720,(x,y)=>{
+    if(path(x,y)||map.places.some(([a,b])=>Math.hypot(x-a,y-b)<30))return;
+    if([1,4,7,8].includes(biome)&&R()<.25){
+      crystal(x,y,8+Math.floor(R()*9));crystal(x+5,y,6);return;
+    }
+    if(biome===5){p(x-6,y,16,1,'#d7ad71');p(x,y-2,12,1,shades[0]);return;}
+    for(let i=0;i<5;i++){
+      const u=x+Math.floor(R()*11),v=y+Math.floor(R()*5);
+      p(u-1,v,4,2,flora[0]);p(u,v-2,2,3,flora[1]);p(u+1,v-2,1,1,flora[2]);
+      if(R()<.27){p(u-1,v-4,3,2,biome===6?'#eb8ac2':glint);p(u,v-5,1,2,'#fff0c1');}
+    }
+  });
+  for(let i=0;i<64;i++){
+    const x=14+i*15,y=350+Math.round(12*Math.sin(x/54)),dy=R()<.5?13:-13;
+    p(x,y+dy,6,2,'#493739');p(x+1,y+dy,4,1,'#a78061');
+    if(i%13===4){
+      p(x-2,y+dy-17,5,17,ink);p(x,y+dy-16,2,15,wood);
+      p(x-4,y+dy-21,9,10,ink);p(x-2,y+dy-19,5,6,'#ea8948');p(x-1,y+dy-19,3,4,'#fff3b0');
+    }
+  }
   function masonry(x,y,w,h){
     p(x-1,y-1,w+2,h+2,ink);
     for(let j=0;j<h;j+=5)for(let i=-((j%2)*5);i<w;i+=10){
@@ -119,11 +153,19 @@ window.worldLand = function(map, art) {
         const d=Math.floor(3+Math.sin(j/5)*3);
         p(x+d,y+j,w-2*d,2,water[0]);p(x+d+2,y+j,w-2*d-4,2,water[1]);
       }
+      for(let j=7;j<w-7;j+=6){
+        p(x+j,y+h-1,4,2,flora[0]);p(x+j,y+h-6,1,6,flora[2]);p(x+j+2,y+h-3,1,4,flora[1]);
+        if(j%4===1)p(x+j,y+h-7,1,3,gold);
+      }
       scatter(80,w-14,h,(i,j)=>p(x+i+5,y+j,4,1,R()<.5?water[2]:water[1]));
       continue;
     }
     masonry(x,y,w,h);
     if(kind==='wall'){
+      for(let i=2;i<w-6;i+=7){
+        const d=2+Math.floor(R()*8);
+        p(x+i,y,4,d,flora[0]);p(x+i+1,y,2,d-1,flora[1]);p(x+i+2,y+d,2,2,flora[2]);
+      }
       for(let i=0;i<w-8;i+=14)masonry(x+i,y-5,9,6);
       for(let i=7;i<w;i+=23)p(x+i,y+9,3,11,ink);
       q.drawImage(props.banner,x+13,y+1);

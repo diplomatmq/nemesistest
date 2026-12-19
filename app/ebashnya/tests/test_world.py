@@ -112,80 +112,165 @@ class Integration(unittest.TestCase):
             for i,route in enumerate(routes):
                 with self.subTest(cls=cls,path=route["id"]):
                     names.update(route["items"])
-                    ow.paths.choose(p,h,route["id"],100)
-                    self.assertEqual(ow.paths.points(h),8)
-                    for node in range(3):
-                        while h["nodes"][node]<3:
-                            ow.paths.upgrade(h,node)
-                    self.assertEqual(ow.paths.points(h),0)
-                    self.assertEqual(len(ow.paths.bonuses(h)),3)
+                    sv=dict(cls=cls,level=10,skills={},inv=[],eq={},xp=0)
+                    ow.party.bind(p,sv,0,op="path",key=route["id"])
+                    self.assertEqual(h["branch"],route["id"])
+                    self.assertEqual(h["talent"],10)
                     for mask in range(4):
                         h["gear"]=[4 if mask&1 else 0,5 if mask&2 else 0]
                         self.assertEqual(ow.paths.outfit(h),mask+i*3 if mask else 0)
                     with self.assertRaises(Denied):
-                        ow.paths.upgrade(h,2)
+                        ow.party.bind(p,sv,0,op="path",key=route["id"])
         self.assertEqual(len(names),36)
 
     def test_hero_path_persistence_and_limits(self):
         c=self.c
-        paths=c.run("enter")["paths"]
-        self.assertEqual([x["id"] for x in paths["paladin"]],["keeper","avenger"])
-        self.assertEqual(c.run("path",key="keeper")["reason"],"path")
+        c.run("enter")
         c.run("create",cls="paladin")
         c.run("switch")
         self.assertEqual(c.run("path",key="keeper")["reason"],"level")
-        def recruit(**values):
-            h=ow.new_hero("paladin")
-            h.update(gear=[4,5],hp=43,spec="ward",**values)
-            c.change(heroes=[ow.new_hero("samurai"),h])
-        recruit(level=2)
+        sv=s._save_of(c.uid)
+        sv["owReserve"]["level"]=10
+        s.db.execute("UPDATE saves SET data=? WHERE uid=?",(json.dumps(sv),c.uid))
+        s.db.commit()
+        c.run("enter")
         self.assertEqual(c.run("path",key="chief")["reason"],"path")
-        h=c.run("path",key="keeper")["party"]["heroes"][1]
-        self.assertEqual((h["spec"],h["nodes"],h["insight"]),("",[1,0,0],0))
-        self.assertEqual(c.run("node",index=0)["reason"],"points")
-        self.assertEqual(c.run("node",index=1)["reason"],"level")
-        recruit(level=10)
-        c.run("path",key="avenger")
-        self.assertEqual(c.run("train",what="fury")["reason"],"spec")
-        self.assertEqual(c.run("node",index=2)["reason"],"previous")
-        for index in (-1,3,True,"1"):
-            self.assertFalse(c.run("node",index=index)["ok"])
-        h=c.run("node",index=1)["party"]["heroes"][1]
-        self.assertEqual((h["outfit"],h["nodes"],h["insight"]),(6,[1,1,0],7))
-        other=Client(202).run("enter")["others"][0]
-        self.assertEqual(other["outfit"],6)
-        self.assertNotIn("nodes",other)
-        c.change(switch=0)
-        self.assertNotIn("branch",c.run("switch")["party"]["heroes"][0])
-        c.change(switch=0)
-        h=c.run("switch")["party"]["heroes"][1]
-        self.assertEqual(h["nodes"],[1,1,0])
-        c.change(x=800)
-        self.assertEqual(c.run("path",key="keeper")["reason"],"village")
-        c.change(x=480,combat_until=time.time()+8)
-        self.assertEqual(c.run("path",key="keeper")["reason"],"combat")
-        c.change(combat_until=0)
-        h=c.run("path",key="keeper")["party"]["heroes"][1]
-        self.assertEqual((h["hp"],h["gear"],h["outfit"],h["insight"]),(43,[4,5],3,8))
+        self.assertTrue(c.run("path",key="keeper")["ok"])
+        self.assertFalse(c.run("path",key="avenger")["ok"])
+        for bad in ("p_hammerfall","k_iai","power","fury",True,1):
+            self.assertFalse(c.run("train",what=bad)["ok"])
+        h=c.run("train",what="p_blessing")["party"]["heroes"][1]
+        self.assertEqual(h["extra"],["p_blessing"])
+        self.assertEqual(h["talent"],9)
+        self.assertTrue(c.run("hit",skill=5)["ok"])
+        self.assertEqual(s._save_of(c.uid)["owReserve"]["skills"],{"p_blessing":1})
+        self.assertNotIn("skills",Client(202).run("enter")["others"][0])
+
+    def test_tower_swap_and_rating(self):
+        c=self.c
+        before=c.run("enter")["sync"]
+        r=c.run("create",cls="orc")
+        v=r["sync"]["owRev"]
+        self.assertEqual(c.run("tower",rev=v-1)["reason"],"roster")
+        other=c.run("tower",rev=v)["sync"]
+        self.assertEqual((other["owSlot"],other["cls"],other["level"]),(1,"orc",1))
+        self.assertEqual(other["owReserve"]["level"],12)
+        self.assertFalse(ow.party.valid(before,s._save_of(c.uid)))
+        c.run("enter")
+        self.assertTrue(c.run("train",what="smash")["ok"])
+        back=c.run("tower",rev=s._save_of(c.uid)["owRev"])["sync"]
+        self.assertEqual(back["cls"],"samurai")
+        self.assertEqual(back["owReserve"]["skills"],dict(smash=1))
+
+    def test_legacy_migration_and_lost_response(self):
+        c=self.c
+        sv=s._save_of(c.uid)
+        p=ow.initial(sv,time.time())
+        p["heroes"][0].update(level=13,xp=28,gear=[1,0])
+        recruit=ow.new_hero("paladin")
+        recruit.update(level=26,xp=19,gear=[3,4],pack=[0,0],branch="keeper",nodes=[2,2,2],
+                       ranks=[1,0,0,0])
+        p["heroes"].append(recruit)
+        p["gold"]=200
+        s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
+                     (c.uid,json.dumps(p),"{}",0))
+        s.db.commit()
+        self.assertTrue(c.run("status")["hasSecond"])
+        first=c.run("enter")["sync"]
+        self.assertEqual((first["gold"],first["level"],first["xp"]),(242,13,28))
+        reserve=first["owReserve"]
+        self.assertEqual((reserve["level"],reserve["xp"],reserve["path"]),(26,19,"keeper"))
+        self.assertEqual(reserve["skills"]["p_blessing"],2)
+        self.assertEqual(len(reserve["inv"]),2)
+        self.assertEqual(len(reserve["eq"]),2)
+        again=c.run("enter")["sync"]
+        self.assertEqual(again["owReserve"],reserve)
+        self.assertEqual(again["gold"],242)
+        self.assertEqual(c.run("move",x=0,y=0,rev=first["owRev"])["sync"],again)
+        self.assertNotIn("sync",c.run("move",x=0,y=0,rev=again["owRev"]))
+
+    def test_world_progress_cannot_be_overwritten_by_stale_save(self):
+        c=self.c
+        old=s._save_of(c.uid)
+        c.run("enter")
+        c.run("train",what="k_iai")
+        code,r=s.save_put(c.user,dict(save=old,sid=c.sid,score=50050012,ts=time.time()*1000))
+        self.assertEqual(r.get("reason"),"roster")
+        self.assertEqual(s._save_of(c.uid)["skills"],dict(k_iai=1))
+
+    def test_all_biome_destinations(self):
+        c=self.c
+        c.run("enter")
+        for i in range(9):
+            if i:
+                self.assertEqual(c.run("travel",destination=i)["reason"],"gate")
+                ow.regions.award(s.db,c.uid,None,i-1)
+                s.db.commit()
+            r=c.run("travel",destination=i)
+            self.assertEqual(r["map"]["bio"],i)
+            self.assertTrue(all(z["biome"]==i for z in r["map"]["zones"]))
+            self.assertEqual([m["title"] for m in r["mobs"] if m["kind"]=="lord"],[ow.regions.LORDS[i]])
+        self.assertEqual(c.run("travel",destination=9)["reason"],"gate")
+
+    def test_reclass_atomic(self):
+        c=self.c
+        c.run("enter")
+        c.run("create",cls="orc")
+        self.assertEqual(c.run("reclass",cls="paladin",price=25)["reason"],"balance")
+        s.db.execute("UPDATE players SET stars=60 WHERE id=101")
+        s.db.commit()
+        self.assertFalse(c.run("reclass",cls="paladin",price=0)["ok"])
+        self.assertFalse(c.run("reclass",cls="samurai",price=25)["ok"])
+        r=c.run("reclass",cls="paladin",price=25)
+        self.assertEqual(r["sync"]["owReserve"]["cls"],"paladin")
+        self.assertFalse(c.run("reclass",cls="paladin",price=25)["ok"])
+        self.assertFalse(c.run("reclass",cls="monk",price=25,seq=r["party"]["seq"])["ok"])
+        self.assertEqual(s.db.execute("SELECT stars FROM players WHERE id=101").fetchone()[0],35)
+
+    def test_last_blow_clan_and_boundary(self):
+        a,b,member=self.c,Client(202),Client(303)
+        for u in (202,303):
+            s.db.execute("INSERT INTO clan_members(uid,clan) VALUES(?,?)",(u,"violet"))
+        s.db.commit()
+        for c in (a,b,member):
+            c.run("enter")
+            self.assertFalse(c.run("travel",destination=1)["ok"])
+            r=c.run("travel",destination=0)
+            m=next(m for m in r["mobs"] if m["kind"]=="lord")
+            self.assertGreater(m["maximum"],1000000)
+            c.change(x=m["x"],y=m["y"])
+        self.assertTrue(a.run("hit",mob=m["id"],skill=0)["ok"])
+        key=str(m["id"])
+        state=json.loads(s.db.execute("SELECT state FROM ow_encounter WHERE slot=?",(key,)).fetchone()[0])
+        self.assertTrue(state["hp"]<state["maximum"])
+        state["hp"]=1
+        s.db.execute("UPDATE ow_encounter SET state=? WHERE slot=?",(json.dumps(state),key))
+        s.db.commit()
+        self.assertEqual(b.run("hit",mob=m["id"],skill=0)["access"],[0,1])
+        self.assertEqual(a.run("move",x=0,y=0)["access"],[0])
+        self.assertTrue(member.run("travel",destination=1)["ok"])
+        s.db.execute("DELETE FROM clan_members WHERE clan='violet'")
+        s.db.commit()
+        self.assertEqual(member.run("move",x=0,y=0)["map"]["bio"],0)
+        self.assertEqual(b.run("move",x=0,y=0)["access"],[0,1])
+        p=dict(x=64*960-1,y=350)
+        ow.regions.walk(p,1,0,1,ow.MAP)
+        self.assertEqual(ow.regions.biome(ow.regions.cell(p)[0]),0)
 
     def test_path_modifies_real_skills(self):
-        for cls,branch,slot,stat in [("paladin","keeper",3,"pct"),("vampire","swarmlord",1,"pow"),
-                                     ("orc","chief",2,"atk"),("gunner","demo",3,"splash"),
-                                     ("ranger","sniper",0,"reach"),("duelist","fencer",3,"dur"),
-                                     ("berserker","butcher",1,"mult"),("assassin","shadow",1,"mult"),
-                                     ("monk","ironfist",2,"mult")]:
-            p=ow.initial(dict(cls=cls,level=10),10)
-            h=p["heroes"][0]
-            before=ow.combat.ability(h,slot)[stat]
-            ow.paths.choose(p,h,branch,10)
-            for i in (1,2):
-                ow.paths.upgrade(h,i)
-            self.assertGreater(ow.combat.ability(h,slot)[stat],before,cls)
-            self.assertEqual(ow.combat.ability(dict(h,branch=""),slot)[stat],before)
+        sv=dict(cls="orc",level=20,skills={},inv=[],eq={},xp=0)
+        p=ow.initial(sv,10)
+        ow.party.bind(p,sv,0,op="path",key="brute")
+        ow.party.bind(p,sv,0,op="train",key="p_earthquake")
+        h=p["heroes"][0]
+        self.assertEqual(ow.combat.ability(h,5)["mult"],1)
+        ow.party.bind(p,sv,0,op="train",key="p_earthquake")
+        self.assertGreater(ow.combat.ability(h,5)["mult"],1)
 
     def test_shared_life_drain_cap(self):
         p=ow.initial(dict(cls="vampire",level=10),100)
         h=p["heroes"][0]
+        ow.party.bind(p,dict(cls="vampire",level=10,xp=0,inv=[],eq={},skills={"bat_swarm":1,"blood_kiss":1}),0)
         h["hp"]=10
         s=ow.stats(h)
         cap=round(ow.combat.DRAIN_CAP*s["maxhp"])
@@ -203,24 +288,23 @@ class Integration(unittest.TestCase):
 
     def test_power_never_drops_on_level_or_weapon_upgrade(self):
         for cls in ow.CLASSES:
-            h=ow.new_hero(cls)
-            for level in range(1,51):
-                h.update(level=level,gear=[0,0])
-                attacks=[]
-                for weapon in range(11):
-                    h["gear"][0]=weapon
-                    attacks.append(ow.stats(h)["atk"])
-                self.assertEqual(attacks,sorted(attacks),cls)
-                if level>1:
-                    self.assertTrue(all(x>=y for x,y in zip(attacks,previous)),cls)
-                previous=attacks
+            attacks=[]
+            for level in (1,5,10,20,50):
+                sv=dict(cls=cls,level=level,xp=0,inv=[],eq={},skills={})
+                p=ow.initial(sv,10)
+                h=p["heroes"][0]
+                r=ow.party.bind(p,sv,0,drop=dict(level=level,slot="weapon",rarity=2))
+                attacks.append(ow.stats(h)["atk"])
+                ow.party.bind(p,sv,0,op="equip",key=r["found"]["uid"])
+                self.assertGreaterEqual(ow.stats(h)["atk"],attacks[-1])
+            self.assertEqual(attacks,sorted(attacks),cls)
 
-    def test_avenger_reflects_damage_after_mitigation(self):
-        p=ow.initial(dict(cls="paladin",level=50),100)
+    def test_reflection_after_mitigation(self):
+        sv=dict(cls="knight",level=50,xp=0,inv=[],eq={},skills={})
+        p=ow.initial(sv,100)
+        ow.party.bind(p,sv,0)
         h=p["heroes"][0]
-        h.update(power=100,gear=[10,10])
-        ow.paths.choose(p,h,"avenger",100)
-        ow.paths.upgrade(h,1)
+        h["sheet"]["px"]["thorns"]=5
         p["effects"]=[dict(end=102,shield=20)]
         m=ow.spawn(0,(490,349,"rat","champion"))
         damage,reply=ow.combat.defend(p,h,m,100,100)
@@ -348,15 +432,13 @@ class Integration(unittest.TestCase):
         self.assertEqual(created["heroes"][1]["level"],1)
         self.assertFalse(c.run("create",cls="knight")["ok"])
         c.run("switch")
-        c.run("train",what="power")
-        c.run("train",what="power")
         self.assertFalse(c.run("train",what="power")["ok"])
-        self.assertFalse(c.run("train",what="weapon")["ok"])
-        c.run("train",what=1)
-        self.assertFalse(c.run("train",what=2)["ok"])
+        self.assertTrue(c.run("train",what="sh_thunder")["ok"])
+        self.assertFalse(c.run("train",what="sh_thunder")["ok"])
+        self.assertFalse(c.run("train",what="sh_rage")["ok"])
         c.run("leave")
         a,b=c.run("enter")["party"]["heroes"]
-        self.assertEqual((a["power"],b["power"],b["ranks"]),(0,2,[0,1,0,0]))
+        self.assertEqual((a["skills"],b["skills"]),({},{"sh_thunder":1}))
 
     def test_ownership_and_fields(self):
         self.c.run("enter")
@@ -432,6 +514,7 @@ class Integration(unittest.TestCase):
     def test_far_encounter_has_unique_slot_and_rewards(self):
         c=self.c
         c.run("enter")
+        c.run("train",what="k_iai")
         z,spawns=ow.regions.wild(-409,617)
         x,y,_,_=spawns[8]
         c.change(x=x,y=y)
@@ -461,29 +544,59 @@ class Integration(unittest.TestCase):
         c.change(x=480,y=349)
         self.assertFalse(c.run("move",x=0,y=0)["mobs"][0]["angry"])
 
-    def test_recruit_loot_and_slot_isolation(self):
+    @patch.object(ow,"patrol")
+    def test_recruit_loot_and_slot_isolation(self,_patrol):
         c=self.c
         c.run("enter")
-        r=c.run("create",cls="shaman")
-        self.assertEqual(r["party"]["heroes"][1]["gear"],[0,0])
+        c.run("create",cls="shaman")
         c.run("switch")
-        c.change(gold=500)
-        self.assertEqual(c.run("train",what="weapon")["reason"],"unequipped")
-        self.assertFalse(c.run("equip",slot=0)["ok"])
+        self.assertFalse(c.run("equip",slot=555)["ok"])
         c.change(x=380,y=404)
         base=time.time()
         for i in range(2):
-            for step in range(5):
-                with patch("time.time",return_value=base+i*20+step):
+            for step in range(32):
+                with patch("time.time",return_value=base+i*70+step*1.5):
                     r=c.run("hit",mob=0,skill=0)
-                    if "drops" in r:
+                    if "loot" in r:
+                        item=r["loot"][0][4]
+                        self.assertEqual(item["slot"],("weapon","armor")[i])
+                        self.assertTrue(c.run("equip",slot=item["uid"])["ok"])
                         break
-            with patch("time.time",return_value=base+i*20+step):
-                self.assertEqual(r["drops"],[[i,1]])
-                self.assertTrue(c.run("equip",slot=i)["ok"])
-                self.assertFalse(c.run("equip",slot=i)["ok"])
-        a,b=c.run("enter")["party"]["heroes"]
-        self.assertEqual((a["gear"],a["kills"],b["gear"],b["kills"]),([1,0],0,[1,1],2))
+            else:
+                self.fail("no loot")
+        sv=s._save_of(c.uid)
+        self.assertEqual(sv["inv"],[])
+        self.assertEqual(len(sv["owReserve"]["inv"]),2)
+        self.assertGreater(sv["gold"],42)
+        self.assertGreater(sv["owReserve"]["xp"],0)
+        self.assertEqual(sv["xp"],0)
+        self.assertEqual(c.run("enter")["party"]["gold"],sv["gold"])
+
+    def test_all_active_tower_spells(self):
+        import subprocess
+        script=Path(__file__).resolve().parents[3]/"scripts"/"world-skills.cjs"
+        cases=json.loads(subprocess.check_output(["node",str(script),"--cases"]))
+        self.assertEqual(len(cases),119)
+        for case in cases:
+            sv=case["save"]
+            key=case["id"]
+            with self.subTest(key=key):
+                p=ow.initial(sv,100)
+                ow.party.bind(p,sv,0)
+                h=p["heroes"][0]
+                s1=ow.stats(h)
+                self.assertEqual((s1["maxhp"],s1["atk"],s1["def"]),(case["hp"],case["atk"],case["def"]))
+                slot=next(i for i in range(len(h["ready"])) if (ow.combat.ability(h,i) or {}).get("id")==key)
+                m=ow.spawn(0,(500,349,"rat","mob"))
+                def battle(t):
+                    return ow.combat.Battle(p,h,s1,{0:("0",m)},t,lambda _,dmg,primary:dmg,ow.MAP)
+                if h["spells"][key]["type"]=="totem2":
+                    battle(99).cast(1,m)
+                battle(100).cast(slot,m)
+                self.assertEqual(p["cast"]["id"],key)
+                self.assertGreater(h["ready"][slot],100)
+                battle(101).tick()
+                battle(102).tick()
 
     def test_all_tower_kits(self):
         self.assertEqual(len(ow.CLASSES),19)
@@ -492,7 +605,7 @@ class Integration(unittest.TestCase):
                 with self.subTest(cls=cls,slot=slot):
                     p=ow.initial(dict(cls=cls,level=12),100)
                     h=p["heroes"][0]
-                    h.update(ranks=[4]*4)
+                    ow.party.bind(p,dict(cls=cls,level=12,xp=0,inv=[],eq={},skills={k["id"]:3 for k in ow.combat.KITS[cls]["skills"]}),0)
                     m=ow.spawn(0,(500,349,"rat","mob"))
                     battle=ow.combat.Battle(p,h,ow.stats(h),{0:("0",m)},100,
                         lambda enemy,dmg,primary:dmg,ow.MAP)
@@ -517,7 +630,7 @@ class Integration(unittest.TestCase):
         self.assertNotIn("stance",r["party"])
         p=c.run("switch")["party"]
         self.assertNotIn("cast",p)
-        self.assertEqual(p["heroes"][1]["levels"],[1,0,0,0])
+        self.assertEqual(p["heroes"][1]["levels"],[0,0,0,0])
         self.assertEqual(c.run("hit",skill=2)["reason"],"level")
         self.assertGreater(p["heroes"][0]["ready"][0],0)
 
@@ -527,9 +640,13 @@ class Integration(unittest.TestCase):
         c,watch=self.c,Client(202)
         watch.run("enter")
         c.run("enter")
-        heroes=c.run("create",cls="shaman")["party"]["heroes"]
-        heroes[1].update(level=6,hp=50)
-        c.change(heroes=heroes,x=340,y=404,active=1)
+        c.run("create",cls="shaman")
+        sv=s._save_of(c.uid)
+        sv["owReserve"].update(level=6,skills=dict(sh_thunder=1,sh_rage=1,sh_life=1))
+        s.db.execute("UPDATE saves SET data=? WHERE uid=?",(json.dumps(sv),c.uid))
+        s.db.commit()
+        c.run("enter")
+        c.change(x=340,y=404,active=1)
         base=time.time()
         for slot in (2,3,1):
             with patch("time.time",return_value=base):
@@ -541,7 +658,7 @@ class Integration(unittest.TestCase):
             r=c.run("move",x=0,y=0)
             self.assertEqual(r["energy"]["value"],59)
             self.assertGreater(r["party"]["heroes"][1]["hp"],50)
-            self.assertEqual(r["mobs"][0]["hp"],52-round(r["party"]["heroes"][1]["atk"]*.95*1.18))
+            self.assertEqual(r["mobs"][0]["hp"],ow.MONSTERS["mob"][0]-round(r["party"]["heroes"][1]["atk"]*.95*1.30))
             other=watch.run("move",x=0,y=0)["others"][0]
             self.assertEqual(other["cls"],"shaman")
             self.assertEqual({e["tk"] for e in other["effects"]},{"rage","life","thunder"})
@@ -560,26 +677,44 @@ class Integration(unittest.TestCase):
         save["skills"]=dict(k_iai=3,k_breath=2,sh_thunder=5)
         s.db.execute("UPDATE saves SET data=? WHERE uid=?",(json.dumps(save),c.uid))
         s.db.commit()
-        self.assertEqual(c.run("enter")["party"]["heroes"][0]["levels"],[3,1,1,2])
-        self.assertEqual(c.run("train",what=0)["party"]["heroes"][0]["levels"],[4,1,1,2])
+        self.assertEqual(c.run("enter")["party"]["heroes"][0]["levels"],[3,0,0,2])
+        self.assertEqual(c.run("train",what="k_iai")["party"]["heroes"][0]["levels"],[4,0,0,2])
+
+    def test_legacy_encounter_keeps_contributors(self):
+        c=self.c
+        c.run("enter")
+        m=ow.spawn(0,ow.SPAWNS[0])
+        del m["bio"]
+        m.update(hp=1,maximum=52,contributors={str(c.uid):dict(index=0,name="Hero",damage=51)})
+        s.db.execute("INSERT INTO ow_encounter(slot,state) VALUES(?,?) ON CONFLICT(slot) DO UPDATE SET state=excluded.state",
+                     ("0",json.dumps(m)))
+        s.db.commit()
+        c.run("move",x=0,y=0)
+        after=json.loads(s.db.execute("SELECT state FROM ow_encounter WHERE slot='0'").fetchone()[0])
+        self.assertEqual((after["bio"],after["hp"],after["born"],after["contributors"]),(0,1,m["born"],m["contributors"]))
 
     def test_coop_and_reconnect(self):
         a,b=self.c,Client(202)
         for c in (a,b):
             c.run("enter")
+            c.run("train",what="k_iai")
             c.change(x=380,y=404)
         self.assertEqual(len(a.run("move",x=0,y=0)["others"]),1)
         dash=a.run("hit",mob=0,skill=1)
         self.assertTrue(dash["ok"])
         self.assertEqual(a.run("hit",mob=0,skill=1)["reason"],"cooldown")
         a.run("leave")
-        won=b.run("hit",mob=0,skill=3)
-        self.assertEqual(won["party"]["gold"],12)
+        for i in range(20):
+            with patch("time.time",return_value=time.time()+i):
+                won=b.run("hit",mob=0,skill=0)
+            if "loot" in won:
+                break
+        self.assertEqual(won["party"]["gold"],74)
         self.assertEqual(won["energy"]["value"],59)
         got=a.run("enter")
-        self.assertEqual(got["party"]["gold"],12)
+        self.assertEqual(got["party"]["gold"],74)
         self.assertAlmostEqual(got["party"]["x"],dash["party"]["x"])
-        self.assertEqual(a.run("enter")["party"]["gold"],12)
+        self.assertEqual(a.run("enter")["party"]["gold"],74)
         self.assertEqual(a.permit()["energy"]["value"],54)
 
     def test_cooldown_shared(self):
@@ -587,11 +722,27 @@ class Integration(unittest.TestCase):
         c.run("enter")
         c.run("create",cls="fairy")
         c.change(x=380,y=404)
-        c.run("hit",mob=0,skill=1)
+        c.run("hit",mob=0,skill=0)
         r=c.run("switch")
         self.assertEqual(r["energy"]["value"],59)
         self.assertFalse(c.run("hit",mob=0,skill=1)["ok"])
         self.assertFalse(c.run("switch")["ok"])
+
+    def test_tower_history_uses_active_hero_once(self):
+        c=self.c
+        c.run("enter")
+        c.change(x=466,y=308)
+        s.db.execute("UPDATE players SET room=49,level=40 WHERE id=?",(c.uid,))
+        s.db.commit()
+        for _ in range(2):
+            code,_=s.submit_score(c.user,dict(cls="samurai",room=50,wins=50,bosses=1,level=12))
+            self.assertEqual(code,200)
+        board=c.run("use",place=0,period="all")
+        entries=[e for e in board["events"] if "босс этажа 50" in e["title"]]
+        self.assertEqual(len(entries),1)
+        self.assertIn("ур. 12",entries[0]["detail"])
+        self.assertIn(s.CLS_RU["samurai"],entries[0]["detail"])
+        self.assertEqual(board["leaders"][0]["floor"],50)
 
     def test_clan_history(self):
         a,b=self.c,Client(202)
@@ -683,7 +834,7 @@ class Integration(unittest.TestCase):
             self.assertTrue(c.run("switch")["ok"])
             self.assertTrue(c.run("move",x=0,y=0)["ok"])
             c.change(x=380,y=404)
-            self.assertEqual(c.run("hit",mob=0,skill=1)["reason"],"energy")
+            self.assertEqual(c.run("hit",mob=0,skill=0)["reason"],"energy")
 
     def test_lost_response_and_rollback(self):
         c=self.c
@@ -743,7 +894,7 @@ class Integration(unittest.TestCase):
         c=self.c
         c.run("enter")
         c.change(x=380,y=404)
-        self.assertEqual(c.run("hit",mob=0,skill=1)["energy"]["value"],59)
+        self.assertEqual(c.run("hit",mob=0,skill=0)["energy"]["value"],59)
         s.FEATURES=Settings(dict(ENV,ENERGY_PHASE="full",ENERGY_CAP="30"))
         e=c.run("status")["energy"]
         self.assertEqual((e["value"],e["reserve"]),(30,29))

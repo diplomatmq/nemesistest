@@ -6,131 +6,74 @@ from pathlib import Path
 
 from energy import check
 import world_regions as regions
-from world_paths import bonuses
+
 
 KITS = json.loads(Path(__file__).with_name("world_skills.json").read_text(encoding="utf-8"))
-# World-only tuning at level 1, 10 (three skills) and 20 (full kit).
-# Interpolate so a level never causes a sudden power spike. Tower stats are untouched.
-POWER_CURVE = {
-    "knight": (1.16,1.24,1.44), "duelist": (.80,.89,.87),
-    "berserker": (1,.80,.92), "mage": (1.16,1.18,1.16),
-    "necro": (1,.70,.74), "ranger": (1.06,1.08,1.15),
-    "paladin": (1.34,1.46,1.89), "assassin": (.78,1.02,1.10),
-    "monk": (1.07,1.00,1.08), "shaman": (.88,.60,.65),
-    "gunner": (1.11,1.10,1.09), "orc": (1.02,.97,.99),
-    "vampire": (.86,.78,.98), "gladiator": (.86,.96,.96),
-    "samurai": (.90,.95,.95), "executioner": (.90,.80,.80),
-    "pistoleer": (.96,1,1), "candle": (.97,.96,1), "fairy": (1.14,1.32,1.53)
-}
-
-
-EARLY_POWER = {"berserker":.78, "vampire":.73, "paladin":1.31, "duelist":.88,
-               "gunner":1.17, "ranger":1.08, "orc":.92, "necro":.81, "shaman":.62, "candle":.925}
-
-
-def power_factor(cls,lv):
-    a,b,c = POWER_CURVE[cls]
-    # Before the third skill, some kits get their major damage or healing
-    # effects sooner than others. Smooth the early adjustment on both sides.
-    early = EARLY_POWER.get(cls)
-    if early and lv<10:
-        if lv<5:
-            return a+(early-a)*(lv-1)/4
-        return early+(b-early)*(lv-5)/5
-    return a+(b-a)*(lv-1)/9 if lv<10 else b+(c-b)*min(1,(lv-10)/10)
-
-
-TANK = {"knight","paladin","orc","monk"}
-
-
-def power_table(cls):
-    # Interpolate attack itself between reference builds, never a diminishing
-    # multiplier on the player's level. Gaining a level without spending any
-    # points must not lower attack. The reference build puts half the stat
-    # points into power and upgrades its weapon every other level.
-    base = 9 if cls in TANK else 12
-    table = []
-    left, low = 0, 0
-    for level in range(1,21):
-        right = base + 2*level + 3*(level//2)
-        high = max(low,right*power_factor(cls,level))
-        table.extend(low+(high-low)*(x-left)/(right-left) for x in range(left,right))
-        left, low = right, high
-    return table
-
-
-POWER_TABLE = {cls:power_table(cls) for cls in KITS}
 DRAIN_CAP = .055
 SELF = {"buff", "shield", "heal", "hot", "totem", "summon", "aura", "fbloom"}
 
 
-def rank(h, i):
-    skill = KITS[h["cls"]]["skills"][i]
-    if h["level"] < skill["unlock"]:
-        return 0
-    base = h.get("tower", {}).get("skills", {}).get(skill["id"], 0)
-    return min(5, max(int(i < 3), base) + h["ranks"][i])
+def rank(h,i):
+    return h["levels"][i]
 
 
-def ability(h, slot):
-    kit = KITS[h["cls"]]
-    mods = bonuses(h)
-    if not slot:
-        return dict(id="basic", type="basic", mult=1, cd=.52/kit["aps"],
-                    proj=kit.get("proj"), reach=46+kit["range"]+mods.get("range",0))
-    skill = kit["skills"][slot-1]
-    level = rank(h, slot-1)
-    if not level or slot == 4:
+def ability(h,slot):
+    kit=KITS[h["cls"]]
+    if slot==0:
+        return dict(id="basic",type="basic",mult=1,cd=1/h["sheet"]["aps"],proj=kit.get("proj"),reach=46+kit["range"])
+    if slot==4 or slot<0 or slot>=5+len(h["extra"]):
         return None
-    a = dict(skill["levels"][level-1], id=skill["id"])
-    if a["type"] in SELF:
-        reach = 0
-    elif a.get("k") in ("cres", "wave") or a["type"] == "aoe":
-        reach = a["r"]+12
-    elif a["type"] == "strike" or a["type"] == "multi" or a.get("k") == "flurry":
-        reach = 46
+    key=kit["skills"][slot-1]["id"] if slot<=3 else h["extra"][slot-5]
+    if key not in h["spells"]:
+        return None
+    a=h["spells"][key].copy()
+    k=a.get("k")
+    if a["type"]=="ult":
+        u=a["kind"]
+        if u=="army":
+            a.update(type="summon",ally="skel")
+        elif u=="oath":
+            a.update(type="buff",reflect=a["cut"]*a["refl"]/(1-a["cut"]))
+        elif u=="fury":
+            a.update(type="buff",lifesteal=a["ls"])
+        elif u=="shcircle":
+            a.update(type="circle")
+        elif u=="verdict":
+            a.update(type="mark")
+        elif u=="headshot":
+            a.update(type="proj",proj="bullet")
+        elif u in ("kseven","kmoonrain","kraijin"):
+            a.update(type="multi",n={"kseven":8.5,"kmoonrain":12,"kraijin":8}[u])
+        else:
+            a.update(type="aoe",r=100,ticks=a.get("waves",2 if u=="shadows" else 1))
+            if u=="plague":
+                a.update(mult=a["dps"],dot=a["dps"],dotDur=a["dur"]-1)
+            if u=="mzero":
+                a.update(stun=a["dur"])
+            if u=="kbloodmoon":
+                a.update(bleed=1,drain=.12)
+    if a["type"]=="cdouble":
+        a.update(type="summon",ally="wax",pow=a["atk"])
+    if a["type"]=="meteor":
+        a.update(k="comet")
+    if k=="god":
+        a.update(type="multi")
+    if k in ("flame","mwave"):
+        a.update(type="aoe",r=a.get("r",65))
+    if a["type"] in SELF or a["type"] in ("circle","totem2"):
+        reach=0
+    elif a["type"]=="aoe" or k in ("wave","cres"):
+        reach=a["r"]+12
+    elif a["type"] in ("strike","multi") or k=="flurry":
+        reach=46
     else:
-        reach = 46+max(54, kit["range"])
-    if a["type"] in ("volley","proj"):
-        reach += mods.get("range",0)
-    if "mult" in a:
-        a["mult"] *= 1+mods.get(("","first","second","third")[slot],0)
-    if a["type"]=="aura":
-        a["r"] += mods.get("aura_size",0)
-        a["dps"] *= 1+mods.get("aura",0)
-    if a["type"]=="summon":
-        a["dur"] += mods.get("pet_time",0)
-        a["pow"] *= 1+mods.get("summon",0)
-    if a["id"]=="warcry":
-        a["dur"] += mods.get("war_time",0)
-        a["atk"] += mods.get("war_atk",0)
-    if a["id"]=="riposte":
-        a["dur"] += mods.get("parry_time",0)
-    if a["id"]=="lunge" and mods.get("lunge_dot"):
-        a["dot"]=mods["lunge_dot"]
-    if a["id"]=="grenade":
-        a["splash"] += mods.get("blast",0)
-        a["burn"]=mods.get("burn",0)
-    if "stun" in a:
-        a["stun"] += mods.get("stun",0)
-    if a["type"]=="shield":
-        a["pct"] *= 1+mods.get("shield",0)
-    return dict(a, reach=reach)
+        reach=46+max(54,kit["range"])
+    return dict(a,reach=reach)
 
 
 def training(h):
     return dict(levels=[rank(h,i) for i in range(4)],
-                ranges=[(ability(h,i) or {}).get("reach") for i in range(4)])
-
-
-def attributes(h, hp, atk):
-    c, r = h["cls"], rank(h,3)
-    hp *= 1 + r*{"orc":.06, "paladin":.05, "knight":.04}.get(c,0)
-    table = POWER_TABLE[c]
-    atk = table[atk] if atk<len(table) else atk*POWER_CURVE[c][-1]
-    atk *= 1 + r*{"mage":.04, "ranger":.04, "gunner":.05, "vampire":.03,
-                  "gladiator":.04, "executioner":.02, "pistoleer":.04, "candle":.03}.get(c,0)
-    return round(hp), round(atk)
+                ranges=[(ability(h,i) or {}).get("reach") for i in range(5+len(h.get("extra",[])))])
 
 
 def dist(a,b):
@@ -150,16 +93,26 @@ def clear(p):
         p.pop(k,None)
 
 
+def begin(p,h,now):
+    if now>=p.get("combat_until",0):
+        shield=h["sheet"]["px"].get("startShield",0)
+        if shield:
+            h.update(opening_shield=round(h["sheet"]["maxhp"]*shield/100),shield_end=now+60)
+        p["harvest"]=0
+    p["combat_until"]=now+8
+
+
 def defend(p,h,m,damage,now):
-    c, r = h["cls"], rank(h,3)
-    defense = r*{"orc":.04,"knight":.06}.get(c,0)
-    evade = .03*r if c=="fairy" else 0
-    mods=bonuses(h)
-    defense += mods.get("defense",0)
-    evade += mods.get("evade",0)
-    reflect = mods.get("reflect",0)
-    counter = mods.get("counter",0)
+    begin(p,h,now)
+    px=h["sheet"]["px"]
+    defense=0
+    evade=px.get("eva",0)/100
+    reflect=px.get("thorns",0)/100
+    counter=0
     for e in active(p,now):
+        if e.get("invincible"):
+            return 0,None
+        damage=round(damage*(1-e.get("cut",0)))
         defense += e.get("def",0)
         evade += e.get("evade",0)
         reflect += e.get("reflect",0)
@@ -167,10 +120,14 @@ def defend(p,h,m,damage,now):
         if e.get("sticky"):
             m["slow"] = now+2
     if chance(evade):
-        if c=="fairy":
+        if px.get("dodgeCrit"):
             p["riposte"] = True
         return 0, {"mult":counter} if counter else None
     damage = max(1,round(damage/(1+defense)))
+    if h.get("shield_end",0)>now:
+        blocked=min(damage,h["opening_shield"])
+        h["opening_shield"]-=blocked
+        damage-=blocked
     for e in active(p,now):
         absorbed = min(damage,e.get("shield",0))
         if absorbed:
@@ -186,7 +143,7 @@ class Battle:
         self.hit, self.home = hit, home
         self.c, self.r = h["cls"], rank(h,3)
         self.kit = KITS[self.c]
-        self.mods = bonuses(h)
+        self.px = stats["px"]
         self.mobs = [m for _,m in mobs.values() if m["hp"]]
         self.buffs = active(p,now)
         self.totems = [e for e in self.buffs if e.get("tk")]
@@ -197,7 +154,7 @@ class Battle:
                       key=lambda m:dist(pos,m))
 
     def heal(self, amount):
-        self.h["hp"] = min(self.s["maxhp"], self.h["hp"]+round(amount*(1+self.mods.get("healing",0))))
+        self.h["hp"] = min(self.s["maxhp"], self.h["hp"]+round(amount*(1+self.px.get("healing",0)/100)))
 
     def bonus(self,key):
         return sum(e.get(key,0) for e in self.buffs)
@@ -209,46 +166,56 @@ class Battle:
         if not m["hp"]:
             return
         p,h,r,c,t = self.p,self.h,self.r,self.c,self.now
-        boost = self.bonus("atk") + .18*(h["spec"]=="fury")
-        missing = 1-h["hp"]/self.s["maxhp"]
-        if self.mods:
-            if a.get("type")=="basic":
-                boost += self.mods.get("basic",0)
-            if m["hp"]<m["maximum"]*.4:
-                boost += self.mods.get("finish",0)
-            if m["hp"]>m["maximum"]*.7:
-                boost += self.mods.get("opening",0)
-            if missing>.5:
-                boost += self.mods.get("wounded",0)
-            if dist(p,m)>=60:
-                boost += self.mods.get("far",0)
-            if self.mods.get("single") and len(self.around(p,60))==1:
-                boost += self.mods["single"]
+        boost=self.bonus("atk")
+        missing=1-h["hp"]/self.s["maxhp"]
+        px=self.px
+        if a.get("ally") or a.get("tk"):
+            boost+=px.get("summonDmg",0)/100
+        if a.get("tk"):
+            mult*=1+3*px.get("shFast",0)/800+px.get("shWood",0)/100
+            boost+=px.get("totemDmg",0)/100
+        if a.get("type") not in ("basic",None) and not a.get("ally") and not a.get("tk"):
+            boost+=px.get("skillDmg",0)/100
+        if a.get("type") in ("aoe","aura") or a.get("splash"):
+            boost+=px.get("aoeDmg",0)/100
+        if a.get("type")=="dash" and a.get("behind"):
+            boost+=px.get("backstab",0)/100
+        if m["sprite"] in ("skeleton","ghost","lich"):
+            boost+=px.get("undeadDmg",0)/100
         if c=="shaman":
             boost += r*.05*len(self.totems)
         if c=="berserker":
-            boost += r*.25*missing
-        if c=="candle":
-            boost += r*.08*missing
+            mult *= 1+r*.25*missing
         if c=="executioner" and t<p.get("combat_until",0):
             boost += r*.01*p.get("harvest",0)
-        if m["kind"]!="mob":
-            boost += r*{"mage":.03,"samurai":.02}.get(c,0)
         if c=="assassin" and m["hp"]<m["maximum"]*.4:
-            boost += r*.12
-        if c=="necro" and a.get("ally"):
-            boost += r*.12
+            mult *= 1+r*.12
         if a.get("exec",0)*m["maximum"]>m["hp"]:
-            mult *= 2
+            mult *= 1.5 if m["kind"] in ("lord","guardian","mini") else 2
+        if c=="necro" and a.get("ally"):
+            mult*=1+.12*r
         if m.get("marked",0)>t:
             mult *= 1+m["vmark"]
         if primary and a.get("type")=="basic" and c=="monk" and (p.get("combo",0)+1)%4==0:
-            mult *= 1+.35*r+self.mods.get("combo",0)
-        rate = self.kit["crit"]*.01+r*{"duelist":.03,"ranger":.02,"samurai":.02}.get(c,0)
-        rate += self.mods.get("crit",0)
+            mult *= 1+.35*r
+        rate=self.s["crit"]*.01
+        if m.get("stun",0)>t:
+            rate+=px.get("critStun",0)*.01
+        if missing>.5:
+            boost+=px.get("lowHp",0)*.01
+        if px.get("deathMark") and m.get("mark_until",0)>t:
+            boost+=px["deathMark"]*.01
+        if px.get("deathMark"):
+            m["mark_until"]=t+5
+        if a.get("proj") in ("arcane","lightning","energy","nightdust","petal") or a.get("type")=="mage":
+            boost+=px.get("magicDmg",0)*.01
+        if m["kind"]!="mob":
+            boost+=px.get("bossDmg",0)*.01
+        if a.get("type")=="basic":
+            boost+=px.get("basic",0)*.01
         flutter = primary and p.get("riposte")
         if flutter or a.get("crit") or a.get("k")=="iai" or chance(rate):
-            mult *= 1.5+r*{"duelist":.08,"gunner":.10,"samurai":.06,"pistoleer":.08}.get(c,0)
+            mult *= self.s["cdmg"]/100
         if flutter:
             mult *= 1.5
         dmg = max(1,round(a.get("reflected",self.s["atk"]*mult*(1+boost))))
@@ -260,18 +227,13 @@ class Battle:
             p.pop("riposte",None)
             if a.get("type")=="basic":
                 p["combo"] = p.get("combo",0)+1
-        if t>=p.get("combat_until",0):
-            p["harvest"] = 0
-        p["combat_until"] = t+8
+        begin(p,h,t)
         drain = a.get("drain",0)+self.bonus("lifesteal")+r*{"vampire":.012,"necro":.02}.get(c,0)
         if a.get("tk"):
-            drain += sum(e["pct"] for e in self.totems if e["tk"]=="life")
-        if a.get("ally"):
-            drain += self.mods.get("pet_drain",0)
-        if "reach" in a:
-            drain += self.mods.get("drain",0)
+            drain += sum(e["pct"]+.1*px.get("shRoots",0) for e in self.totems if e["tk"]=="life")
         if a.get("ally")=="bat":
             drain += .18
+        drain+=px.get("ls",0)/100
         if drain:
             # All hits in an area and all summons share one recovery budget.
             # Keep it on the hero so switching characters cannot refresh it.
@@ -281,8 +243,10 @@ class Battle:
             h["drain_left"]-=life
             self.heal(life)
         if not m["hp"]:
-            if "kill_heal" in self.mods:
-                self.heal(self.mods["kill_heal"]*self.s["maxhp"])
+            if px.get("killHeal"):
+                self.heal(px["killHeal"]*.01*self.s["maxhp"])
+            if px.get("dashReset") and a.get("type")=="dash":
+                h["ready"][1]=0
             if c=="executioner":
                 p["harvest"] = min(10,p["harvest"]+1)
             if c=="paladin":
@@ -293,16 +257,22 @@ class Battle:
         if a.get("vmark"):
             m.update(marked=t+6,vmark=a["vmark"],judge=p["mark"])
         stun = a.get("stun",a.get("sleep",0))
-        if stun:
+        if stun and m["kind"]!="lord":
             m["stun"] = max(m.get("stun",0),t+stun)
             m.pop("wind",None)
             if a.get("sleep"):
                 m["slow"] = m["stun"]+2
-        if a.get("push") or a.get("k") in ("wave","cres"):
+        if m["kind"]!="lord" and (a.get("push") or a.get("k") in ("wave","cres")):
             self.displace(m,p,-22)
         poison = a.get("dot") or a.get("burn") or (.2 if a.get("bleed") else 0)
         if a.get("type")=="basic":
-            poison = self.bonus("venom")*(1+self.mods.get("venom",0))
+            poison = self.bonus("venom")
+            if chance(px.get("stunHit",0)/100) and m["kind"]!="lord":
+                m["stun"]=max(t+.5,m.get("stun",0))
+            if chance(px.get("slowHit",0)/100):
+                m["slow"]=t+2
+            if chance((px.get("poisonHit",0)+px.get("burn",0)+px.get("bleed",0))/100):
+                poison=max(poison,.2)
         if poison:
             self.add(dict(id="dot:"+m["born"],type="dot",dur=a.get("dotDur",3),
                           born=m["born"],mult=poison), delay=1)
@@ -319,7 +289,7 @@ class Battle:
 
     def cast(self,slot,target):
         p,h,t = self.p,self.h,self.now
-        check(type(slot) is int and 0<=slot<=3)
+        check(type(slot) is int and (0<=slot<=3 or 5<=slot<5+len(h.get("extra",[]))))
         a = ability(h,slot)
         check(a,"level")
         check(t>=max(p["next"],h["ready"][slot]),"cooldown")
@@ -330,13 +300,42 @@ class Battle:
             p["face"] = 1 if target["x"]>=p["x"] else -1
         else:
             target = p
-        p.update(next=t+.32,attack_at=t,cast=dict(id=a["id"],x=target["x"],y=target["y"]))
-        speed = self.bonus("aps")+self.mods.get("speed",0)+(.03*self.r if self.c=="gladiator" else 0)
+        p.update(next=t+.32,attack_at=t,cast=dict(id=a["id"],n=a.get("n",1),x=target["x"],y=target["y"]))
+        speed = self.bonus("aps")+(.03*self.r if self.c=="gladiator" else 0)
         h["ready"][slot] = t+a["cd"]/(1 if slot else 1+speed)
         kind,k = a["type"],a.get("k")
-        if kind=="heal":
+        if slot and self.px.get("skillShield"):
+            self.add(dict(id="skillShield",type="shield",dur=5,shield=round(self.s["maxhp"]*self.px["skillShield"]/100)))
+        if kind=="summon":
+            a["n"]+=int(self.px.get("summonExtra",0))
+            a["dur"]*=1+self.px.get("summonDur",0)/100
+        if a.get("inv"):
+            self.add(dict(id="inv",type="buff",invincible=True,dur=a["inv"]))
+        if kind=="circle":
+            for i,skill in enumerate(self.kit["skills"][:3]):
+                e=dict(h["spells"].get(skill["id"],skill["levels"][0]),id=skill["id"])
+                for key in ("mult","atk","pct"):
+                    if key in e:
+                        e[key]*=a["pow"]
+                self.add(e,x=p["x"]+22*(i-1),y=p["y"]+12)
+        elif kind=="totem2":
+            check(self.totems,"totem")
+            if k=="storm":
+                pool=self.around(p,115)
+                check(pool,"range")
+                for e in self.totems:
+                    for i in range(3):
+                        self.deal(pool[i%len(pool)],a["mult"],e)
+            else:
+                self.add(dict(a,type="shield",dur=5,shield=round(self.s["maxhp"]*a["pct"])))
+                for e in self.totems:
+                    e["end"]+=2
+        elif kind=="mark":
+            target.update(marked=t+a["dur"],vmark=a["share"],judge=p["mark"],_dirty=True)
+        elif kind=="heal":
             self.heal(self.s["maxhp"]*a["pct"])
         elif kind=="totem":
+            a["dur"]*=1+self.px.get("shWood",0)/100
             # Offset the three anchors so casting in place leaves all visible.
             anchor = dict(x=p["x"],y=p["y"])
             dx,dy = {"thunder":(22,0),"rage":(-22,0),"life":(0,20)}[a["tk"]]
@@ -359,6 +358,11 @@ class Battle:
             self.add(dict(a,dur=a["delay"]),delay=a["delay"],x=target["x"],y=target["y"])
         else:
             self.direct(a,target)
+            if a.get("fin"):
+                for m in self.around(p,100):
+                    self.deal(m,a["fin"],dict(stun=.6))
+            if a.get("heal"):
+                self.heal(self.s["maxhp"]*a["heal"])
         return self.dmg
 
     def direct(self,a,target):
@@ -381,7 +385,7 @@ class Battle:
             other = self.around(target,a.get("splash",a.get("r")))
         elif k=="flurry":
             other = self.around(target,30)
-        elif kind=="basic" and (self.kit.get("cleave") or self.mods.get("cleave")):
+        elif kind=="basic" and (self.kit.get("cleave") or self.bonus("cleave")):
             other = self.around(p,36)
         if kind=="dash" or k=="iai":
             gap = dist(p,target)
@@ -391,7 +395,7 @@ class Battle:
         self.deal(target,mult,a,True)
         scale = .6 if k=="iai" else 1
         if kind=="basic":
-            scale = self.kit.get("cleave",0)+self.mods.get("cleave",0)
+            scale = self.kit.get("cleave",0)+self.bonus("cleave")
         for m in other:
             if m!=target:
                 self.deal(m,mult*scale,a)
@@ -410,7 +414,8 @@ class Battle:
                     self.deal(m,.6+.15*(self.r-1),e)
             if t<e["tick"] or e["tick"]>e["end"]:
                 continue
-            e["tick"] = max(t+.25,e["tick"]+1)
+            step=1/(1+self.px.get("shFast",0)/100) if e.get("tk") else 1
+            e["tick"] = max(t+.25,e["tick"]+step)
             if kind=="hot":
                 self.heal(self.s["maxhp"]*e["pct"]/e["dur"])
             elif kind=="aura":
@@ -423,11 +428,22 @@ class Battle:
             elif e.get("k")=="comet":
                 for m in self.around(e,e["r"]):
                     self.deal(m,e["mult"],e)
-            elif kind=="summon" or e.get("tk")=="thunder":
+            elif kind=="summon" or e.get("tk")=="thunder" or (e.get("tk") and self.px.get("shAll")):
                 pool = self.around(p if kind=="summon" else e,100)
                 if pool:
                     m = pool[0]
-                    self.deal(m,e["pow"]*e["n"] if kind=="summon" else e["mult"],e)
+                    if kind=="summon":
+                        self.deal(m,e["pow"]*e["n"],e)
+                    elif e["tk"]=="thunder":
+                        self.deal(m,e["mult"],e)
+                        chain=self.px.get("shChain",0)
+                        if chain:
+                            for other in pool[1:len(self.totems)]:
+                                self.deal(other,e["mult"]*(.45+.15*(chain-1)),e)
+                    else:
+                        thunder=next((v["mult"] for v in self.totems if v["tk"]=="thunder"),.95)
+                        self.deal(m,thunder*(.45+.15*(self.px["shAll"]-1)),e)
+                        e["tick"]+=.5*step
                     e.update(zap=t,tx=m["x"],ty=m["y"])
                 else:
                     e["tick"] = t+.25

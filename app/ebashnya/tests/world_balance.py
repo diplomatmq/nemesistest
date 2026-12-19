@@ -9,24 +9,30 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 import open_world as ow
 import world_combat as combat
-from world_paths import PATHS
+from functools import lru_cache
+from copy import deepcopy
 
 
-def spar(cls, route, level, count, seed):
-    p=ow.initial(dict(cls=cls,level=level),100)
-    h=p["heroes"][0]
-    h.update(gear=[min(10,level//2)]*2, power=level, vitality=level, talent=0)
-    # Identical legal point budgets. Give every skill one rank in turn.
-    for i in range(min(17,level)):
-        for j in range(4):
-            k=(i+j)%4
-            if combat.rank(h,k)<5 and h["level"]>=combat.KITS[cls]["skills"][k]["unlock"]:
-                h["ranks"][k]+=1
+@lru_cache(maxsize=256)
+def build(cls,level):
+    # Deterministic reference builds: no random gear, learn only native
+    # class skills. Leave surplus points unspent so comparisons are repeatable.
+    sv=dict(cls=cls,level=level,xp=0,inv=[],eq={},skills={})
+    for _ in range(5):
+        for skill in combat.KITS[cls]["skills"]:
+            if sum(sv["skills"].values())>=level:
                 break
-    if route:
-        h.update(branch=route["id"],nodes=[min(3,max(0,level-1-3*j)) for j in range(3)])
-    elif level>=2:
-        h["spec"]="fury"
+            if level>=skill["unlock"]:
+                key=skill["id"]
+                sv["skills"][key]=sv["skills"].get(key,0)+1
+    p=ow.initial(sv,100)
+    ow.party.bind(p,sv,0)
+    return p
+
+
+def spar(cls,level,count,seed):
+    p=deepcopy(build(cls,level))
+    h=p["heroes"][0]
     s=ow.stats(h)
     h["hp"]=s["maxhp"]
     mobs={}
@@ -64,27 +70,26 @@ def spar(cls, route, level, count, seed):
                     break
             recovered+=h["hp"]-before
             if frame%15==14 and mobs[0][1].get("stun",0)<now:
-                damage,counter=combat.defend(p,h,mobs[0][1],max(1,12+level-2*(cls in ow.TANK)-h["gear"][1]//3),now)
+                damage,counter=combat.defend(p,h,mobs[0][1],max(1,round((12+level)*100/(100+s["def"]))),now)
                 pressure+=damage
                 h["hp"]=max(1,h["hp"]-damage)
                 if counter:
                     b.counter(mobs[0][1],counter)
     # Losses measured against a fixed incoming workload. An immortal training
     # dummy is not an estimate of PvP win rate.
-    baseline=90+level*13+6*h["gear"][1]
+    baseline=100+level*15
     return total/24,(s["maxhp"]+16*(12+level)-pressure+recovered)/baseline
 
 
 def measure(level,seeds):
     rows=[]
     for cls in ow.CLASSES:
-        for route in PATHS[cls] if cls in PATHS and level>=2 else [None]:
-            scores=[]
-            for n in (1,3):
-                runs=[spar(cls,route,level,n,i) for i in range(seeds)]
-                scores.extend(mean(x) for x in zip(*runs))
-            rows.append([level,cls,route["id"] if route else "-",*scores])
-    base=[row for row in rows if row[1] not in PATHS]
+        scores=[]
+        for n in (1,3):
+            runs=[spar(cls,level,n,i) for i in range(seeds)]
+            scores.extend(mean(x) for x in zip(*runs))
+        rows.append([level,cls,"base",*scores])
+    base=rows
     ref=[median(r[i] for r in base) for i in (3,4,5)]
     for row in rows:
         solo,guard,group=[row[i]/v for i,v in zip((3,4,5),ref)]

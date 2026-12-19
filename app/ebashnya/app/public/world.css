@@ -150,3 +150,17 @@
 #ow .owTalent span,#ow .owEquipment span{font-size:12px;line-height:1.55;min-width:0}
 #ow .owTalent button{padding:7px 10px;margin:0}
 #ow .owTalent strong{color:#fff3ce}
+
+#ow .spells button.extra{top:-52px;width:48px;height:44px}
+@media (max-width:749px),(pointer:coarse){#ow .spells:has(.extra)~#owUse{bottom:calc(var(--b) + 211px)}}
+#ow .owRegion{border-left:4px solid #d5874c;padding-left:12px}
+#ow .r1{border-left-color:#a1e2fb}
+#ow .r2{border-left-color:#e098cf}
+#ow .r3{border-left-color:#68c3a9}
+#ow .r4{border-left-color:#ff724c}
+#ow .r5{border-left-color:#ebc567}
+#ow .r6{border-left-color:#6bfbe7}
+#ow .r7{border-left-color:#bb83ed}
+#ow .r8{border-left-color:#fff9dd}
+#ow .owRegion p{margin:4px 0}
+#ow .owEquipment img{image-rendering:pixelated}

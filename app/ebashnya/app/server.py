@@ -323,6 +323,7 @@ def submit_score(user, body):
             return 422, {"ok": False, "reason": "refused"}     # v429: no reason for the player
         # v385 W2: the tower's counters only ever go up — a client that reports a smaller number (an old copy, a reinstall)
         # cannot lower the record that is already there.
+        hero_level = level
         level = max(level, p_lvl or 1)
         wins, kills, bosses = max(wins, p_win or 0), max(kills, p_kil or 0), max(bosses, p_bos or 0)
         best = max(room, prev_room)
@@ -330,6 +331,12 @@ def submit_score(user, body):
         db.execute("""UPDATE players SET name=?, username=?, cls=?, room=?, level=?, kills=?, bosses=?, wins=?, updated=?,
                       reached=COALESCE(?, reached) WHERE id=?""",
                    (display_name(user), user.get("username"), cls, best, level, kills, bosses, wins, now, reached, user["id"]))
+        if FEATURES.world and best//50>prev_room//50:
+            floor=best//50*50
+            open_world.event(db,now,int((_season() or {}).get("n") or 0),
+                             "Башня · побеждён босс этажа "+str(floor),
+                             display_name(user)+" · "+CLS_RU.get(cls,cls)+" · ур. "+str(hero_level),
+                             "floor:"+str(user["id"])+":"+str(floor))
         db.commit()
         # an invited friend just passed a reward floor: tell the one who invited them
         rb = db.execute("SELECT ref_by FROM players WHERE id=?", (user["id"],)).fetchone()
@@ -3241,6 +3248,12 @@ def save_put(user, body):
             log.warning("gen jump%s for %s: %s > %s without a restart", " refused" if _w2_on() else " (only noted)", user["id"], gen, base_gen)
             if _w2_on():
                 return 200, {"ok": 0, "score": cur[0], "gen": base_gen}
+        if cur and gen == cur_gen:
+            accepted = json.loads(cur[2])
+            if not open_world.party.valid(data,accepted):
+                return 200, {"ok":0,"reason":"roster"}
+        elif data.get("owSlot") or data.get("owReserve") or data.get("owRev"):
+            return 200, {"ok":0,"reason":"roster"}
         if cur and gen == cur_gen and (cur[0] > score or (cur[0] == score and cur[1] > ts)):
             return 200, {"ok": 0, "score": cur[0]}
         permit = None
@@ -7737,7 +7750,7 @@ def mb_fill(cls, path, skills, late=False):
             left -= 1
         i += 1
     return skills
-MB_CLASSES = ("knight", "mage", "necro", "gladiator", "samurai", "shaman", "executioner", "fairy", "pistoleer", "candle")   # must match L.CLASS_ORDER in the game
+MB_CLASSES = ("knight", "mage", "necro", "gladiator", "samurai", "shaman", "executioner", "fairy", "pistoleer", "candle", "duelist","berserker","ranger","paladin","assassin","monk","gunner","orc","vampire")   # must match L.CLASS_ORDER in the game
 MB_LOOKAHEAD = 12.0
 MB_LEAD_IN = 12.0          # seconds between the draw and the first blow: clients load the battle
 MB_ENGINE = os.path.join(HERE, "mb_engine.js")
@@ -8199,7 +8212,7 @@ def mb_check(g, uid, user=None):
             return f"Нужно не меньше {need} NFT-{plural_ru(need, 'подарка', 'подарков', 'подарков')} в профиле, у тебя {have}. Считаются только улучшенные подарки, видимые в профиле."
     return None
 
-MB_SHOWN = ("shaman", "executioner", "fairy", "pistoleer", "candle")   # v372: the classes players may pick (must match L.CLASS_PICK)
+MB_SHOWN = MB_CLASSES[5:]   # v372: the classes players may pick (must match L.CLASS_PICK)
 
 def _mb_default_cls(uid):
     r = db.execute("SELECT cls FROM players WHERE id=?", (uid,)).fetchone()
@@ -9448,7 +9461,7 @@ def _median(a):
     a = sorted(a)
     return 0 if not a else a[len(a) // 2] if len(a) % 2 else (a[len(a) // 2 - 1] + a[len(a) // 2]) / 2
 
-SPEND_RU = {"skips": "Пропуск отдыха", "luck": "Удача", "reset": "Сброс умений", "path": "Сброс пути", "class": "Смена класса",
+SPEND_RU = {"companion": "Класс второго героя", "skips": "Пропуск отдыха", "luck": "Удача", "reset": "Сброс умений", "path": "Сброс пути", "class": "Смена класса",
             "autofarm": "Автофарм"}
 BANDS = [(1, 99, "1–99"), (100, 299, "100–299"), (300, 599, "300–599"), (600, 10**9, "600+")]
 FLOOR_BUCKETS = [(0, 0, "0"), (1, 24, "1–24"), (25, 49, "25–49"), (50, 99, "50–99"), (100, 149, "100–149"), (150, 199, "150–199"),

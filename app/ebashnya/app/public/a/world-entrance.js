@@ -287,7 +287,9 @@ window.worldEntrance = (() => {
         try{
           if(!layer.isConnected)return finish();
           const dt=last==null?0:Math.min(.1,(now-last)/1000);
+          const before=t;
           t+=dt*(held?2.75:1);last=now;
+          if(before<.72&&t>=.72)art.play?.('gateOpen');
           if(t>=4.26)return finish();
           EmberPixels.viewport(canvas);
           if(!sc||sc.width!==canvas.width||sc.height!==canvas.height){

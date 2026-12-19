@@ -170,7 +170,7 @@
 #towerRoster .towerRoster button img{width:34px;height:34px;object-fit:contain;image-rendering:pixelated}
 .towerRoster .btn:disabled{opacity:1;color:#92e4cc;background:#1a3839}
 #ow #owGuide{position:absolute;top:calc(var(--t) + min(23vw,34 * var(--unit)) + 15px);left:9px;background:#141528ed;color:#9be8cf;border-color:#487e72;font-size:12px;max-width:min(90vw,340px);padding:6px 9px}
-@media(max-width:440px){#ow .hudline:has(#owGauge:not([hidden]))~#owGuide{margin-top:33px}}
+@media(max-width:440px){#ow .hudline:has(#owGauge:not([hidden]))~:is(#owGuide,#owLord){margin-top:33px}}
 #ow #owArrival{position:absolute;inset:23% 0 auto;pointer-events:none;opacity:0;text-align:center;background:linear-gradient(90deg,transparent,#191324df 30%,#191324df 70%,transparent);color:#ffe8b5;padding:14px;font:bold 20px var(--f-disp)}
 #ow .owJob{border-left:3px solid #6abda5;padding-left:13px}
 #ow .owJob h3{margin:6px 0;color:#ffdd93}
@@ -178,3 +178,14 @@
 #ow .owJob p{margin:6px 0}
 #ow .owJob strong{color:#a1e2fb}
 #ow #owNote{top:calc(var(--t) + 35%);font-size:13px;box-shadow:0 2px #8f6c52}
+
+#ow #owLord{position:absolute;pointer-events:none;top:calc(var(--t) + min(23vw,34 * var(--unit)) + 15px);left:50%;transform:translateX(-50%);width:min(360px,94vw);padding:6px 10px 7px;background:#120d1fec;border:2px solid #6c5068;box-shadow:0 2px #150e1c;line-height:1.35;text-align:center;font-size:12px}
+#owLord strong{display:block;color:var(--tint);font-size:14px}
+#owLord i{display:block;height:6px;margin:4px 0;background:linear-gradient(to right,var(--tint) var(--hp),#442436 var(--hp));box-shadow:0 0 0 1px #080711}
+#owLord span{white-space:pre-line}
+#owLord .danger{color:#ff9482}
+#owLord .clear{color:#7bffda}
+#ow .owRegion .owKeeper{float:right;width:64px;height:60px;image-rendering:pixelated}
+#ow .owRegion{display:flow-root}
+#ow .owRegion details{font-size:12px;color:#edcfad;cursor:pointer;margin:8px 0}
+#ow .owRegion summary{color:#93e5d3}

@@ -5,6 +5,7 @@ import secrets
 import time
 import world_regions as regions
 import world_story as story
+import world_lords as lords
 import world_combat as combat
 import world_paths as paths
 import world_party as party
@@ -176,15 +177,33 @@ def spawn(i, spec):
                 born=secrets.token_hex(12),respawn=0,contributors={})
 
 
+def monster_hit(m,p,hero,damage,now):
+    damage,counter=combat.defend(p,hero,m,damage,now)
+    if counter:
+        m["_counter"]=counter
+    hero["hp"]=max(0,hero["hp"]-damage)
+    if not hero["hp"]:
+        hero.update(losses=hero["losses"]+1,dead=now+5)
+
+
 def patrol(m, origin, now, people, p, hero):
     # The first nearby request advances a shared monster. Polling faster cannot
     # speed it up; threat and attack times are measured on the server.
     x,y=origin[:2]
     lord=m["kind"]=="lord"
-    targets=[a for a in people if near(a,x,y)<(240 if lord else 175)]
+    targets=[a for a in people if (not lord or a.get("awake")) and near(a,x,y)<(240 if lord else 175)]
     closest=min(targets,key=lambda a:near(m,a["x"],a["y"]),default=None)
     distance=near(m,closest["x"],closest["y"]) if closest else math.inf
     dt=min(.45,max(0,now-m.get("stamp",now)))
+    if lord:
+        casting,power=lords.tick(m,now,p,hero,closest,distance)
+        if casting:
+            if power:
+                armor=hero["sheet"].get("def",0)
+                damage=max(1,round(hero["sheet"]["maxhp"]*power*200/(200+armor)))
+                monster_hit(m,p,hero,damage,now)
+            m["stamp"]=now
+            return
     if m.get("stun",0)>now:
         m["stamp"]=now
         return
@@ -213,12 +232,9 @@ def patrol(m, origin, now, people, p, hero):
             raw=round(MONSTERS[m["kind"]][1]*(1.42**m.get("tier",m.get("bio",0))))
             armor=hero.get("sheet",{}).get("def",0)
             damage=max(1,round(raw*100/(100+armor)))
-            damage, counter=combat.defend(p,hero,m,damage,now)
-            if counter:
-                m["_counter"]=counter
-            hero["hp"]=max(0,hero["hp"]-damage)
-            if not hero["hp"]:
-                hero.update(losses=hero["losses"]+1,dead=now+5)
+            if lord:
+                damage=min(damage,max(1,round(hero["sheet"]["maxhp"]*.18)))
+            monster_hit(m,p,hero,damage,now)
     else:
         m.pop("wind",None)
     m["stamp"]=now
@@ -261,7 +277,8 @@ def monsters(db, clan, rows, now, p, others, target=None):
     stored=dict(db.execute("SELECT slot,state FROM ow_encounter WHERE slot IN ("+
                           ",".join("?"*len(specs))+")",tuple(specs)).fetchall())
     hero=p["heroes"][p["active"]]
-    players=[a for a in others+[dict(x=p["x"],y=p["y"],mark=p["mark"],dead=hero["dead"])]
+    awake=story.unlocked(story.journal(p,regions.biome(regions.cell(p)[0])))
+    players=[a for a in others+[dict(x=p["x"],y=p["y"],mark=p["mark"],dead=hero["dead"],awake=awake)]
              if not a["dead"] and regions.biome(regions.cell(a)[0])==regions.biome(regions.cell(p)[0]) and not (regions.hub(*regions.cell(a)) and 365<a["x"]%regions.W<610 and 274<a["y"]<375)]
     result={}
     for slot,(idx,spec) in specs.items():
@@ -403,7 +420,7 @@ def run(server, user, b, cfg):
             return out
         p.update(token=secrets.token_urlsafe(20),session=sid,seq=0,tick=now,credit=0,vx=0,vy=0)
         out.update(plans=PROJECTS,classes=CLASSES,drainCap=combat.DRAIN_CAP,price=server.PRICE["class"],
-                   biomes=regions.BIOMES,lords=regions.LORDS,sets={k:[dict(outfit=r["outfit"],items=r["items"]) for r in v] for k,v in paths.PATHS.items()})
+                   biomes=regions.BIOMES,lords=regions.LORDS,techniques=lords.MOVES,sets={k:[dict(outfit=r["outfit"],items=r["items"]) for r in v] for k,v in paths.PATHS.items()})
         db.execute("UPDATE ow_passport SET introduced=1 WHERE uid=?",(uid,))
     else:
         check(p and b.get("token")==p["token"] and p["token"] and p.get("session")==sid, "session")
@@ -670,7 +687,7 @@ def run(server, user, b, cfg):
         regions.explore(db,uid,p,MAP,out,refresh)
     if cmd=="atlas":
         out["atlas"]=db.execute("SELECT zone,bits FROM ow_fog WHERE uid=? ORDER BY zone", (uid,)).fetchall()
-    public=dict(x=p["x"],y=p["y"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
+    public=dict(x=p["x"],y=p["y"],awake=bio in out["awakened"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
                 bubble=p["bubble"],until=p["until"],dead=hero["dead"],gear=hero["gear"],second=p["active"],
                 vx=p.get("vx",0),vy=p.get("vy",0),face=p.get("face",1),at=now,attack=p.get("attack_at",0))
     if hero["cls"] in paths.PATHS:
@@ -704,6 +721,7 @@ def run(server, user, b, cfg):
             if not a["vx"] and not a["vy"]:
                 del a["vx"],a["vy"]
     p.pop("session",None)
+    p.pop("warning",None)
     p.pop("story",None)
     p.pop("roads",None)
     p["effects"]=visible
@@ -712,7 +730,11 @@ def run(server, user, b, cfg):
         people=m.pop("contributors")
         m["paid"]=str(uid) in people
         if m["kind"]=="lord":
-            m.update(title=regions.LORDS[m["bio"]],fighters=len(people),mine=people.get(str(uid),{}).get("damage",0))
+            m.pop("cycle",None)
+            m.pop("next_cast",None)
+            if not m["hp"]:
+                m.pop("spell",None)
+            m.update(title=lords.NAMES[m["bio"]],fighters=len(people),mine=people.get(str(uid),{}).get("damage",0))
         m.pop("born")
         m.pop("stamp",None)
         m.pop("victim",None)

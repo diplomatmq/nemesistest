@@ -385,6 +385,62 @@ class Integration(unittest.TestCase):
             self.assertEqual(c.run("contracts",op="claim",id=0)["sync"]["gold"],342)
             self.assertFalse(c.run("contracts",op="claim",id=0)["ok"])
 
+    def test_lord_shapes_are_avoidable_and_alternate(self):
+        for bio in range(9):
+            boss=ow.spawn(77,(626,350,ow.regions.LORD_ART[bio],"lord"))
+            p=dict(x=605,y=350)
+            h=dict(dead=0)
+            for cycle in range(4):
+                if cycle==2:
+                    boss["hp"]=boss["maximum"]//2
+                t=100+cycle*10
+                self.assertEqual(ow.lords.tick(boss,t,p,h,p,21),(True,0))
+                spell=boss["spell"]
+                self.assertEqual((spell["sig"],spell["charged"]),((0,1,1,0)[cycle],cycle>=2))
+                self.assertGreaterEqual(spell["at"]-t,1.6)
+                def hit(x,y):
+                    return any(ow.lords.covers(z,x,y) for z in spell["zones"])
+                samples={hit(x,y) for x in range(528,720,5) for y in range(256,444,5)}
+                self.assertEqual(samples,{False,True})
+                p.update(x=605,y=350)
+                self.assertEqual(ow.lords.tick(boss,t+.1,p,h,p,21),(True,0))
+                self.assertEqual(boss["cycle"],cycle+1+int(cycle>=2))
+                self.assertEqual(ow.lords.tick(boss,spell["at"]+.05,p,h,p,21)[1]>0,hit(605,350))
+                self.assertEqual(ow.lords.tick(boss,spell["at"]+.06,p,h,p,21),(True,0))
+                self.assertEqual(ow.lords.tick(boss,t+4,p,h,None,500),(False,0))
+
+    def test_lord_shared_cast_roll_dodge_and_late_arrival(self):
+        accounts=(self.c,Client(201),Client(202),Client(203))
+        journal={"0":dict(done=[0,1,2,3],pin=4,flags=[],active={"4":0})}
+        for c in accounts:
+            c.run("enter")
+            c.change(story=journal)
+            c.run("travel",destination=0,arena=True)
+        a,b,dodge,late=accounts
+        for c in (a,b,dodge):
+            c.change(x=960*2+610,y=350)
+        def advance(c,dt):
+            with patch("time.time",return_value=stamp+dt):
+                r=c.run("move",steps=[])
+            m=next(m for m in r["mobs"] if m["kind"]=="lord")
+            self.assertNotIn("warning",r["party"])
+            return m["spell"],r["party"]["heroes"][0]["hp"]
+        stamp=time.time()
+        spell,hp=advance(a,0)
+        self.assertEqual(advance(b,.1)[0],spell)
+        self.assertEqual(advance(dodge,.2)[0],spell)
+        self.assertEqual(advance(a,.7)[1],hp)
+        dodge.change(x=960*2+580,y=306)
+        late.change(x=960*2+610,y=350)
+        with patch.object(ow.combat,"chance",return_value=False):
+            self.assertEqual(advance(late,1.7)[1],hp)
+            hit=advance(a,1.9)[1]
+            self.assertLess(hit,hp)
+            self.assertEqual(advance(b,1.91)[1],hit)
+            self.assertEqual(advance(a,2.1)[1],hit)
+            self.assertEqual(advance(dodge,2.1)[1],hp)
+            self.assertEqual(advance(late,2.1)[1],hp)
+
     def test_all_biome_destinations(self):
         c=self.c
         c.run("enter")

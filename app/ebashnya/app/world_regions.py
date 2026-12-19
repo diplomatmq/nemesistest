@@ -4,13 +4,13 @@ import random
 from functools import lru_cache
 
 from energy import check
+from world_lords import NAMES as LORDS
 
 W, H, EDGE = 960, 720, 1024
 SPEED = 90
 BIOMES = ("Медный бор", "Иней", "Вересковая пустошь", "Соляные топи", "Тлеющий разлом",
           "Янтарные дюны", "Лазурные сады", "Обсидиановая ночь", "Венец Создателей")
-LORDS = ("Корневой исполин","Ледяной дозорный","Король пустоши","Болотный идол","Пепельный исполин",
-         "Золотой страж","Хранитель приливов","Чёрный архонт","Последний Создатель")
+# Keep the old monster type for damage tags and existing encounter records.
 LORD_ART = ("minotaur","lich","king","spiderq","firelord","worm","spirit","abyss","statue")
 
 # A central continent and eight wide strips to the east. Walking and travel
@@ -97,6 +97,8 @@ def wild(i, j):
     for a,b in ((244,160),(690,550)):
         places.append([a+rng.randrange(25),b+rng.randrange(23),"cache","Тайник"])
     if i==anchor(bio) and j==0:
+        # Leave space for the attack patterns, with the same encounter IDs.
+        spawns[9]=(x+866,y+416,spawns[9][2],spawns[9][3])
         spawns.append((x+626,y+350,LORD_ART[bio],"lord"))
     for a,b,w,h,k in blocks:
         if k=="house":
@@ -120,6 +122,8 @@ def landscape(i,j,seed,blocks,places,points):
     keep=points+[(x,y) for x,y,*_ in places]
     for _ in range(300):
         a,b=rng.randrange(16,W-44),rng.randrange(15,H-60)
+        if i==anchor(bio) and j==0 and math.hypot(a+15-626,b+22-350)<164:
+            continue
         if abs(b-330)<56 or abs(a-465)<50 or (hub(i,j) and 315<a<608 and 197<b<393):
             continue
         tree=rng.random()<.73

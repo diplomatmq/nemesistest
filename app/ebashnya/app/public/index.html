@@ -1061,12 +1061,13 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
-<link rel="stylesheet" href="world.css?v=456">
+<link rel="stylesheet" href="world.css?v=457">
 <link rel="preload" href="a/creators.png?v=453" as="image">
-<script src="a/world-art.js?v=456"></script>
-<script src="a/world-field.js?v=456"></script>
-<script src="a/world-entrance.js?v=456"></script>
-<script src="world.js?v=456"></script>
+<script src="a/world-art.js?v=457"></script>
+<script src="a/world-field.js?v=457"></script>
+<script src="a/world-entrance.js?v=457"></script>
+<script src="a/world-lords.js?v=457"></script>
+<script src="world.js?v=457"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -9008,7 +9009,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='456';
+const APP_VER='457';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -14114,6 +14115,7 @@ function start(data){
   if(cloudOn()&&window.OW_FLAGS&&(OW_FLAGS.world||OW_FLAGS.phase!=='off'))window.WorldUI?.init({
     roster:()=>{const el=$('towerRoster');if(el&&!towerSwitching)el.innerHTML=rosterHTML();},syncTower:acceptTower,revision:()=>S.owRev||0,starBalance:async()=>{await starsRefresh();return STARS?.balance||0;},paths:L.PATHS,pathLv:L.pathLv,late:L.LATE_REQ,profile:i=>i===(S.owSlot||0)?S:S.owReserve,
     stat:(k,v)=>(L.STAT_INFO[k]?.ru||k)+' '+(L.STAT_INFO[k]?L.fmtStat(k,v):v),
+    bossSfx:(b,event)=>WorldLords.sound(SFX,b,event),
     audio:()=>{SFX.init();SFX.ctx?.resume().catch(()=>{});},sound:()=>SFX.on,stream:(d,lava)=>{SFX.depth=d;SFX.play(lava?"owLava":"owStream");},play:k=>SFX.play(k),
     itemName:(it,cls)=>it.slot==='weapon'?weaponName(it.tid,cls):ITEM_RU[it.tid]||it.name,
     cleared:()=>S.maxCleared||0, flush:async(force=false)=>{

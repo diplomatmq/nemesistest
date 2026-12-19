@@ -201,6 +201,54 @@ const params=signed(user);
       assert.deepEqual(errors,[]);
       console.log('PASS Tower recruit, quest, cottage and travel');return;
     }
+    if(process.env.OW_LORDS){
+      await page.waitForTimeout(500);
+      await click('#owMenu');await action('travel');
+      await page.waitForSelector('.owKeeper');
+      assert.equal(await page.locator('.owKeeper').count(),9);
+      await screenshot('ow-keepers457');
+      // Record the actual game atlas at native integer scale, outside the UI.
+      const sheet=await page.evaluate(async()=>{
+        const c=document.createElement('canvas'),g=c.getContext('2d');
+        c.width=720;c.height=684;g.imageSmoothingEnabled=false;
+        const names=Array.from(document.querySelectorAll('.owRegion p:first-of-type')).filter(e=>e.parentElement.classList.contains('owRegion'));
+        for(const [i,el] of [...document.querySelectorAll('.owKeeper')].entries()){
+          await el.decode();
+          const x=i%3*240,y=Math.floor(i/3)*228;
+          g.fillStyle='#100e19';g.fillRect(x,y,240,228);
+          g.fillStyle=i%2?'#241e30':'#302339';g.fillRect(x+3,y+3,234,222);
+          g.fillStyle='#171323';g.fillRect(x+66,y+163,108,9);
+          g.drawImage(el,x+24,y+3,192,180);
+          g.textAlign='center';g.fillStyle='#ffdc96';g.font='bold 15px "Ember Pixel", monospace';
+          g.fillText(names[i].textContent,x+120,y+202);
+        }
+        return c.toDataURL().split(',')[1];
+      });
+      require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-atlas457.png'),Buffer.from(sheet,'base64'));
+      // Test in short groups. The player takes real damage during each screenshot.
+      const ids=process.env.OW_LORDS.split(',').map(Number);
+      assert.ok(ids.every(i=>Number.isInteger(i)&&i>=0&&i<9));
+      for(const i of ids){
+        await click('[data-do=arena][data-value="'+i+'"]');
+        await page.waitForTimeout(1000);
+        const area=state.mobs.find(m=>m.kind==='lord');assert.equal(area.bio,i);
+        await page.evaluate(()=>window.audioEvents.length=0);
+        await walk('d',p=>p.x%960>=548);
+        await page.waitForSelector('#owLord span.danger,#owLord span.clear');
+        await page.waitForTimeout(440);
+        await screenshot('ow-boss457-'+i);
+        const info=state.mobs.find(m=>m.kind==='lord');
+        assert.equal(info.spell.sig,1);assert.ok(info.rage);
+        await page.waitForTimeout(1450);
+        assert.ok(await page.evaluate(()=>window.audioEvents.length>=3));
+        if(i!==ids.at(-1)){
+          await walk('a',p=>p.x%960<380);
+          await page.waitForTimeout(8700);await click('#owMenu');await action('travel');
+        }
+      }
+      assert.deepEqual(errors,[]);
+      console.log('PASS animated lords, signature warnings and audio',ids);return;
+    }
     if(process.env.OW_GUNS){
       if(await page.isVisible('#owShade'))await action('close');
       await page.evaluate(()=>{

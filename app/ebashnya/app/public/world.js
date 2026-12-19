@@ -263,7 +263,7 @@
         }
         return retry(msg[r.reason]||'Сервер не разрешил вход.');
       }
-      try{await art.loadWorldCast();}
+      try{await Promise.all([art.loadWorldCast(),WorldLords.ready()]);}
       catch{return retry('Не удалось загрузить героев. Проверь соединение и повтори вход.');}
       offline=false;generation++;ui.active=true;seq=0;announced=true;
       apply(r);art.nav();EmberFS.enterWorld(note);
@@ -429,8 +429,9 @@
     panel('Девять земель','<p>В каждой земле найди Ивара и пройди сюжет до вызова хранителя. Последний удар открывает следующую землю победителю и его клану.</p>'+
       btn('go','Вернуться в поселение',-1)+game.biomes.map((name,i)=>{
         const open=game.access.includes(i),awake=game.awakened.includes(i);
-        return '<article class="owRegion r'+i+'"><strong>'+(i+1)+' · '+escape(name)+(bio===i?' · здесь':'')+
-          '</strong><p>'+escape(game.lords[i])+'</p>'+(open?btn('go','В поселение',i)+(awake?btn('arena','К хранителю',i,true):' · Ждёт обряда'):'Нужна победа · '+escape(game.lords[(i+8)%9]))+'</article>';
+        const details=game.techniques[i].map(([title,hint])=>'<p><b>'+escape(title)+'</b> · '+escape(hint)+'</p>').join('');
+        return '<article class="owRegion r'+i+'"><img class="owKeeper" src="'+WorldLords.portrait(i)+'" alt=""><strong>'+(i+1)+' · '+escape(name)+(bio===i?' · здесь':'')+
+          '</strong><p>'+escape(game.lords[i])+'</p><details><summary>Приёмы хранителя</summary>'+details+'</details>'+(open?btn('go','В поселение',i)+(awake?btn('arena','К хранителю',i,true):' · Ждёт обряда'):'Нужна победа · '+escape(game.lords[(i+8)%9]))+'</article>';
       }).join(''));
   }
   function arrival(){
@@ -796,6 +797,12 @@
     q.fillStyle='#111422';q.fillRect(0,0,W,H);q.save();q.translate(-camX,-camY);
     land.draw(q,camX,camY,W,H);
     const time=t/1000,now=serverNow();
+    const lord=game.mobs.find(a=>a.kind==='lord'&&a.hp&&distance(a)<(a.spell?204:177));
+    const banner=id('owLord');
+    WorldLords.hud(banner,lord,now,actor,art.bossSfx);
+    const guide=id('owGuide');
+    if(guide.hidden!==!!lord)guide.hidden=!!lord;
+    for(const a of game.mobs)if(a.kind==='lord'&&a.hp&&a.spell&&distance(a)<420)WorldLords.ground(q,a,now);
     const text=(x,y,s,color='#ffdc96',energyCost=0)=>{
       const g=letters;
       x=Math.round((x-camX)*zoom);y=Math.round((y-camY)*zoom);
@@ -859,7 +866,8 @@
         text(m.x,m.y-15,'Возвращение · '+Math.ceil(m.respawn-now)+' с','#c7b5ee');
       }
       if(!m.hp||m.x<camX-50||m.x>camX+W+50||m.y<camY-50||m.y>camY+H+50)continue;
-      const frame=art.mob(m.sprite,m.id,time);if(!frame)continue;
+      const boss=m.kind==='lord',frame=boss?null:art.mob(m.sprite,m.id,time);
+      if(!boss&&!frame)continue;
       const pos=land.sample(m,dt,now);
       const lunge=m.last&&now-m.last<.22?Math.sin((now-m.last)*14)*5:0;
       const x=Math.round(pos.x+Math.sign(actor.x-pos.x)*lunge),y=Math.round(pos.y);
@@ -867,21 +875,16 @@
         q.fillStyle='#ff632e';q.fillRect(x-11,y+2,Math.ceil(22*(1-(m.wind-now)*2)),2);
       }
       q.fillStyle='#0c102066';q.fillRect(x-9,y-2,18,4);
-      const sprite=x>actor.x?frame.flip:frame.c;
-      if(actor.victim?.id===m.id&&t-hitTime<85)q.filter='brightness(2)';
-      const boss=m.kind==='lord',scale=boss&&frame.h<48?2:1;
-      q.drawImage(sprite,x-Math.floor(frame.w*scale/2),y-frame.h*scale,frame.w*scale,frame.h*scale);q.filter='none';
-      let top=y-frame.h*scale-5;
-      if(Math.abs(x-actor.x)<36&&top>actor.y-33&&top<actor.y+9)top=Math.floor(actor.y-35);
       if(boss){
-        const color=['#f9a35a','#97e7fd','#f1a4eb','#96db95','#ff653a','#eeba67','#66ffe0','#bc80f3','#ffefae'][m.bio];
-        ring(x,y,32,color);
-        for(let i=0;i<7;i++)spark(x+Math.cos(time+i*.898)*23,top+14+(time*16+i*7)%28,color,2);
-        text(x,top-16,m.title,color);
-        text(x,top-3,Math.ceil(m.hp)+' / '+m.maximum+' · '+m.fighters+' бойц.',color);
-        q.fillStyle='#2e152d';q.fillRect(x-36,top,72,4);q.fillStyle=color;q.fillRect(x-35,top+1,Math.ceil(70*m.hp/m.maximum),2);
+        WorldLords.sprite(q,m,now,x,y,actor.victim?.id===m.id&&t-hitTime<85);
+        if(m!==lord)text(x,y-55,m.title,'#ffde84');
         continue;
       }
+      const sprite=x>actor.x?frame.flip:frame.c;
+      if(actor.victim?.id===m.id&&t-hitTime<85)q.filter='brightness(2)';
+      q.drawImage(sprite,x-Math.floor(frame.w/2),y-frame.h,frame.w,frame.h);q.filter='none';
+      let top=y-frame.h-5;
+      if(Math.abs(x-actor.x)<36&&top>actor.y-33&&top<actor.y+9)top=Math.floor(actor.y-35);
       q.fillStyle='#31192b';q.fillRect(x-13,top,26,3);q.fillStyle='#ef6b52';q.fillRect(x-12,top+1,Math.ceil(24*m.hp/m.maximum),1);
       const price=power&&!m.paid?power.cost[m.kind]:0;
       text(x,top-3,(m.angry?'! ':'')+(m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru),m.angry?'#ff8b67':'#ffd3ab',price);
@@ -902,7 +905,7 @@
     if(flash&&t-flash<400){
       q.fillStyle='#aafbe6';for(let i=0;i<10;i++)q.fillRect(x+((i*13)%26)-12,y-Math.floor((t-flash)/12+i),2,3);
     }
-    if(game.track&&!hero().dead&&distance(game.track)>42){
+    if(!lord&&game.track&&!hero().dead&&distance(game.track)>42){
       const theta=Math.atan2(game.track.y-y,game.track.x-x);
       const u=Math.cos(theta),v=Math.sin(theta);
       for(let n=0;n<2;n++){
@@ -957,6 +960,7 @@
     root.innerHTML=`<div id="owLoading" role="status" hidden>Открываем ворота…</div>
       <div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
       <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMap" data-do="map" aria-label="Карта"></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
+      <div id="owLord" hidden><strong></strong><i></i><span></span></div>
       <button id="owGuide" data-do="journal"></button><div id="owArrival"></div><div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${Array.from({length:5},(_,i)=>btn('attack','',i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
       <div id="owShade" hidden><div class="paper" role="dialog"></div></div><div id="owNote" hidden></div>`;

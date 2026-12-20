@@ -49,10 +49,22 @@ with s.db_lock:
         for n in range(9):
             s.open_world.regions.award(s.db,u["id"],None,n)
         s.db.commit()
+    if os.environ.get("OW_RITUAL"):
+        ow=s.open_world
+        p=ow.initial(sv,time.time())
+        p["heroes"].append(ow.new_hero("paladin"))
+        p["story"]={"1":dict(done=[0,1],active={"2":[11]},flags=[],pin=2),
+                    "2":dict(done=[0,1,2,3],active={},flags=[],pin=4)}
+        for i in [0,1]:
+            ow.regions.award(s.db,u["id"],None,i)
+        s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
+                     (u["id"],json.dumps(p),"{}",0))
+        s.db.commit()
     if os.environ.get("OW_LORDS"):
         ow=s.open_world
         p=ow.initial(sv,time.time())
         p["heroes"].append(ow.new_hero("paladin"))
+        p["story"]={str(i):dict(done=[0,1,2,3],active={"4":0},flags=[],pin=4) for i in range(9)}
         s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
                      (u["id"],json.dumps(p),"{}",0))
         for i in range(9):

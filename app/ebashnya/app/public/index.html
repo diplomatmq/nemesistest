@@ -1061,13 +1061,13 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
-<link rel="stylesheet" href="world.css?v=458">
+<link rel="stylesheet" href="world.css?v=459">
 <link rel="preload" href="a/creators.png?v=453" as="image">
-<script src="a/world-art.js?v=458"></script>
-<script src="a/world-field.js?v=458"></script>
-<script src="a/world-entrance.js?v=458"></script>
-<script src="a/world-lords.js?v=458"></script>
-<script src="world.js?v=458"></script>
+<script src="a/world-art.js?v=459"></script>
+<script src="a/world-field.js?v=459"></script>
+<script src="a/world-entrance.js?v=459"></script>
+<script src="a/world-lords.js?v=459"></script>
+<script src="world.js?v=459"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -9009,7 +9009,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='458';
+const APP_VER='459';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;

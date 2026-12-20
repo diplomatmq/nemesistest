@@ -45,7 +45,7 @@
   }
   atlas.onload=paintPanel;
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const msg={clan:'Вступи в клан, чтобы брать контракты',role:'Участник уже записан или роль занята',inside:'Сначала выйди из дома',maxed:'Это оружие уже достигло предела',quest:'Проверь задание и вернись к нужному Создателю',roster:'Герой в Башне изменился. Дождись синхронизации и повтори вход.',gate:'Проход закрыт. Победи хранителя',balance:'Не хватает звёзд на балансе',cls_lock:'Смена классов временно закрыта',totem:'Сначала поставь тотем',price:'Цена изменилась. Войди снова',class:'Класс недоступен',path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
+  const msg={ritual:'Сначала выполни сюжетные задания в меню «Девять земель»',clan:'Вступи в клан, чтобы брать контракты',role:'Участник уже записан или роль занята',inside:'Сначала выйди из дома',maxed:'Это оружие уже достигло предела',quest:'Проверь задание и вернись к нужному Создателю',roster:'Герой в Башне изменился. Дождись синхронизации и повтори вход.',gate:'Проход закрыт. Победи хранителя',balance:'Не хватает звёзд на балансе',cls_lock:'Смена классов временно закрыта',totem:'Сначала поставь тотем',price:'Цена изменилась. Войди снова',class:'Класс недоступен',path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const basics={katana:'Катана',sword:'Меч',rapier:'Укол',bow:'Стрела',gun:'Выстрел',axe:'Топор',hammer:'Молот',
     fists:'Кулак',claws:'Когти',knuckles:'Кулак',daggers:'Клинки',twin:'Клинки',staff:'Магия',scythe:'Тьма'};
   const skillsOf=h=>art.classes[h.cls].skills.map(key=>art.skills[key]);
@@ -188,7 +188,7 @@
     }
     if(party&&hero().hp>r.party.heroes[party.active].hp){hurt=performance.now();art.play('owClash');}
     if(r.loot)art.play('level');
-    party=r.party;stamp=performance.now();Object.assign(game,r);ui.energy(r.energy);
+    party=r.party;stamp=performance.now();Object.assign(game,r);game.sealed=r.sealed;ui.energy(r.energy);
     if(r.loot)note(r.loot.map(([xp,i,gold,n,it,full])=>label(party.heroes[n].cls)+' · +'+xp+' опыта · +'+gold+' золота'+(it?' · '+art.itemName(it,party.heroes[n].cls):full?' · сумка полна':'')).join(' / '));
     if(r.secret)note('Открыто тайное задание · смотри журнал');
     if(r.victory!=null)note(game.lords[r.victory]+' повержен! '+(game.access.includes((r.victory+1)%9)?'Проход открыт':'Смотри летопись'));
@@ -199,15 +199,16 @@
     const portrait=other?picture(other.cls,kit(other,!party.active))+'<span>Сменить · '+other.level+'</span>':'+ Герой';
     if(id('owSwap').innerHTML!==portrait)id('owSwap').innerHTML=portrait;
   }
+  const atSeal=()=>game.sealed&&distance(game.sealed)<=126;
   function updateInteraction(){
     const spot=closest(),use=id('owUse');
-    use.hidden=distance(spot)>42;
+    use.hidden=!atSeal()&&distance(spot)>42;
     const guide=id('owGuide'),edge=land.border;
     const tip=edge===null?trackText(game.track):game.biomes[edge]?'Туман · нужен '+game.lords[(edge+8)%9]:'Край земель';
     guide.dataset.do=edge===null&&game.track?.state!=='boss'?'journal':'travel';
     if(guide.textContent!==tip)guide.textContent=tip;
     if(use.hidden)return;
-    const prompt=(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+(creators[spot.name]?'Поговорить · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
+    const prompt=atSeal()?'Задания хранителя':(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+(creators[spot.name]?'Поговорить · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
     if(use.textContent!==prompt)use.textContent=prompt;
   }
   function send(cmd,params={}){
@@ -406,9 +407,9 @@
       roster()+
       '<h3>Умения · свободно '+h.talent+'</h3>'+skillsPanel(h)+gearPanel(h));
   }
-  const trackText=a=>{
+  const trackText=(a,origin=actor)=>{
     if(!a)return 'Журнал заданий';
-    const dx=a.x-actor.x,dy=a.y-actor.y,d=Math.round(Math.hypot(dx,dy));
+    const dx=a.x-origin.x,dy=a.y-origin.y,d=Math.round(Math.hypot(dx,dy));
     if(a.state==='boss'&&a.respawn>serverNow())return a.task+' · вернётся через '+Math.ceil(a.respawn-serverNow())+' с';
     const arrow=['В','ЮВ','Ю','ЮЗ','З','СЗ','С','СВ'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8];
     const tip=a.state==='boss'?'Подойди · '+a.task:a.task;
@@ -436,7 +437,7 @@
     const rows=j.rows.filter(a=>who==null||a.who===who);
     rows.sort((a,b)=>Number(b.id===game.track?.id)-Number(a.id===game.track?.id));
     panel(escape(j.chapter),'<p>'+escape(game.biomes[game.map.bio])+' · '+j.done+' / 12</p>'+bar(j.done,12)+
-      (who===null?'<p>Задания по желанию. Стрелка ведёт к заказчику, затем к цели. Разговор можно пропустить.</p>':'')+
+      (who===null?'<p>Для встречи с хранителем пройди сюжет. Поручения и тайны можно пропустить.</p>':'')+
       (game.track?.state==='boss'?btn('unpin','Убрать стрелку к хранителю'):'')+
       (j.ending?'<article>'+escape(j.ending)+'</article>':'')+
       rows.map(a=>jobCard(a,who!=null)).join('')+
@@ -452,6 +453,7 @@
       note(op==='unpin'?'Стрелка скрыта':(op==='take'?'Задание принято · ':'')+trackText(r.track));
       return;
     }
+    if(+n<game.rituals[game.map.bio].length-1)return keeper(game.map.bio,'Задание выполнено',r.loot?.[0]);
     if(r.journal.rows.some(a=>a.who===who&&a.state==='take'))return journal(who);
     panel('Задание выполнено','<p>'+escape(+n===4?r.journal.ending:trackText(r.track))+'</p>'+btn('journal','Журнал')+btn('close','В путь','',true));
   }
@@ -467,31 +469,89 @@
   function gateHint(i){
     const dest=(i+1)%game.biomes.length;
     const name='«'+escape(game.biomes[dest])+'»';
-    if(game.access.includes(dest))return 'Проход в '+name+' уже открыт. За повторную победу можно получить добычу.';
+    if(game.access.includes(dest))return 'Проход в '+name+' уже открыт. За победу над хранителем ты получишь добычу.';
     return 'Чтобы открыть '+name+', последний удар должен нанести ты или твой соклановец. Добычу получат все участники.';
+  }
+  function ritualList(i){
+    const steps=game.rituals[i],last=steps.length-1,progress=game.ritualProgress[i];
+    const ready=game.awakened.includes(i),current=progress?.id??-1;
+    return '<div class="owSteps"><div class="owStepTitle">'+(ready?'Бой открыт':progress?'Сдано заданий · '+current+' / '+last:'Задания хранителя')+'</div>'+
+      steps.map((step,n)=>{
+        const done=n<current||ready,active=n===current&&!done,final=n===last;
+        let hint='';
+        if(active){
+          const finish=progress.state==='finish';
+          const counter=step.total>1?' · '+progress.n+'/'+step.total:'';
+          const task=progress.remaining?'Осмотри «'+escape(progress.remaining)+'»':escape(step.task);
+          hint=finish?'Задание выполнено. Сдай его в поселении.':task+counter;
+          if(!final)hint+='<br>'+(finish?'Сдать · '+step.recipient:'Заказчик · '+step.issuer+'　Сдать · '+step.recipient);
+        }
+        return '<div class="owStep '+(active?'next':done?'done':'')+'"><i>'+(done?'':final?'◆':n+1)+'</i><div>'+
+          (final?'Принять «'+escape(step.name)+'»':escape(step.name))+
+          (hint?'<small>'+hint+'</small>':'')+'</div></div>';
+      }).join('')+'</div>';
+  }
+  function ritualButton(i){
+    const p=game.ritualProgress[i],steps=game.rituals[i];
+    const away=i!==game.map.bio;
+    if(!away&&p.state==='finish'&&game.track?.id===p.id&&game.track.state==='finish'&&
+        distance(game.track)<=42&&closest().i%16===game.track.who){
+      return btn('mission','Сдать задание','finish-'+p.id,true);
+    }
+    const label=p.state==='finish'?'К месту сдачи':p.state==='work'?'Продолжить задание':
+      p.id===steps.length-1?'Принять «'+escape(steps[p.id].name)+'»':p.id?'Взять задание':'Начать цепочку';
+    return btn('ritual',(away?'Перейти в поселение · ':'')+label,i+'-'+p.id,true);
+  }
+  function keeperCard(i,expanded=false){
+    const here=i===game.map.bio,open=game.access.includes(i),prev=(i+8)%9;
+    const ready=game.awakened.includes(i),name=escape(game.lords[i]);
+    const details=game.techniques[i].map(([title,hint])=>'<p><b>'+escape(title)+'</b> · '+escape(hint)+'</p>').join('');
+    const mark=game.track?.state==='boss'&&here;
+    const m=here&&game.mobs.find(a=>a.kind==='lord');
+    const status=m&&m.respawn>serverNow()?'Вернётся через '+Math.ceil(m.respawn-serverNow())+' с. ':'';
+    const list=expanded&&!ready?ritualList(i):
+      '<details><summary>'+(ready?'Задания · бой открыт':'Все задания хранителя')+'</summary>'+ritualList(i)+'</details>';
+    let path;
+    if(open){
+      const action=ready?btn('arena','К хранителю',i,true)+
+        (here?btn(mark?'unpin':'bossPath',mark?'Убрать стрелку':'Показать путь'):''):ritualButton(i);
+      path=list+action+(!here?btn('go','В поселение',i):'')+
+        '<p>'+status+gateHint(i)+'</p><details><summary>Приёмы хранителя</summary>'+details+'</details>';
+    }else{
+      path='<p>Сначала открой эту землю. В земле «'+escape(game.biomes[prev])+'» тебе или соклановцу нужно нанести последний удар. Хранитель · '+escape(game.lords[prev])+'.</p>'+
+        (game.access.includes(prev)?btn('keeper',(game.awakened.includes(prev)?'К хранителю · ':'К заданиям · ')+escape(game.lords[prev]),prev):'')+list;
+    }
+    return '<article class="owRegion r'+i+'"><img class="owKeeper" src="'+WorldLords.portrait(i)+'" alt=""><strong>'+(i+1)+' · '+escape(game.biomes[i])+(here?' · здесь':'')+
+      '</strong><p>'+name+'</p>'+path+'</article>';
+  }
+  function keeper(i,title='Путь к хранителю',reward=null){
+    id('owNote').hidden=true;
+    const earned=reward?'<strong>+'+reward[0]+' опыта · +'+reward[2]+' золота</strong>':'';
+    panel(title,earned+keeperCard(i,true)+btn('travel','Девять земель')+(i===game.map.bio?btn('go','В поселение',i):''));
+  }
+  async function followRitual(value,button){
+    const [destination,id]=value.split('-').map(Number);
+    const away=destination!==game.map.bio;
+    button.disabled=true;
+    try{
+      const r=await send('quest',{op:'ritual',destination,id});
+      if(!r)return;
+      if(r.awakened.includes(destination))return keeper(destination,'Хранитель пробуждён');
+      if(away)arrival();else close();
+      note((r.accepted?'Задание принято · ':'')+trackText(r.track,r.party));
+    }finally{button.disabled=false;}
   }
   function travel(){
     const bio=game.map.bio;
     if(party.room)return note('Сначала выйди из дома');
     const order=[bio,...game.biomes.map((_,i)=>i).filter(i=>i!==bio)];
-    panel('Девять земель','<p>Для боя квесты не нужны. Нажми «К хранителю», подойди по стрелке и атакуй. Выходи из красных зон до удара.</p>'+
-      btn('go','Вернуться в поселение',-1)+order.map(i=>{
-        const open=game.access.includes(i),here=bio===i,prev=(i+8)%9;
-        const details=game.techniques[i].map(([title,hint])=>'<p><b>'+escape(title)+'</b> · '+escape(hint)+'</p>').join('');
-        const mark=game.track?.state==='boss'&&here;
-        const m=here&&game.mobs.find(a=>a.kind==='lord');
-        const status=m&&m.respawn>serverNow()?'Вернётся через '+Math.ceil(m.respawn-serverNow())+' с. ':'';
-        const path=open?'<p>'+status+gateHint(i)+'</p><details><summary>Приёмы хранителя</summary>'+details+'</details>'+
-          btn('arena','К хранителю',i,true)+(here?btn(mark?'unpin':'bossPath',mark?'Убрать стрелку':'Показать путь'):btn('go','В поселение',i)):
-          '<p>Проход закрыт. В земле «'+escape(game.biomes[prev])+'» тебе или соклановцу нужно нанести последний удар. Хранитель · '+escape(game.lords[prev])+'.</p>'+
-          (game.access.includes(prev)?btn('arena','К хранителю · '+escape(game.lords[prev]),prev):'');
-        return '<article class="owRegion r'+i+'"><img class="owKeeper" src="'+WorldLords.portrait(i)+'" alt=""><strong>'+(i+1)+' · '+escape(game.biomes[i])+(here?' · здесь':'')+
-          '</strong><p>'+escape(game.lords[i])+'</p>'+path+'</article>';
-      }).join(''));
+    id('owNote').hidden=true;
+    panel('Девять земель','<p>Для боя сдай четыре сюжетных задания этой земли и прими «Огонь маяка».</p>'+
+      btn('go','Вернуться в поселение',-1)+order.map(i=>keeperCard(i,i===bio)).join(''));
   }
   function arrival(){
     close();art.play('door');
-    const strip=id('owArrival');strip.textContent=game.track?.state==='boss'?trackText(game.track):land.title;
+    const strip=id('owArrival');strip.textContent=game.track?.state==='boss'?trackText(game.track,party):land.title;
     strip.getAnimations().forEach(a=>a.cancel());
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)strip.animate([{opacity:0,transform:'translateY(12px)'},{opacity:1,offset:.2},{opacity:1,offset:.72},{opacity:0}],{duration:1950});
     else note(land.title);
@@ -517,13 +577,12 @@
     }).join(''):'Вступи в клан в Башне, чтобы восстанавливать технологии.');
   }
   async function interact(period='today'){
+    if(atSeal())return keeper(game.map.bio);
     const place=closest();
     if(distance(place)>42)return note('Подойди к объекту');
     if(creators[place.name]&&period!=='yes')return conversation(place);
     if(place.name==='mist'&&!game.access.includes((game.map.bio+1)%9)){
-      const i=game.map.bio;
-      return panel('Туманная застава','<p>'+escape(game.lords[i])+' охраняет проход. Квесты не нужны.</p><p>'+gateHint(i)+'</p>'+
-        btn('arena','К хранителю',i,true)+btn('bossPath','Показать путь')+btn('travel','Девять земель'));
+      return keeper(game.map.bio,'Туманная застава');
     }
     if(place.name==='gate'&&period!=='yes')return panel('Арка семи жил','Карта глубин, золото и опыт. '+btn('confirmUse','Отправиться'+(power?' · ⚡'+power.cost.expedition:''),place.i));
     const r=await send('use',{place:place.i,period});if(!r)return;
@@ -670,6 +729,7 @@
       journal:()=>journal(),jobs:()=>journal(+v),mission:()=>mission(v),pin:()=>mission('pin-'+v),
       contracts:()=>contracts(),join:()=>contracts('join',v),claim:()=>contracts('claim',v),drop:()=>contracts('drop',v),
       temper:async()=>{if((await send('temper'))?.crafted){close();art.play('level');note('Оружие усилено · горн остывает 8 ч');}},
+      keeper:()=>keeper(+v),ritual:()=>followRitual(v,button),
       travel,go:async()=>{if(await send('travel',{destination:+v}))arrival();},
       arena:async()=>{if(await send('travel',{destination:+v,arena:true}))arrival();},
       equip:async()=>{if(await send('equip',{slot:+v}))inventory();},
@@ -876,6 +936,15 @@
         g.fillText(String(energyCost),left+base+16,y);
       }
     };
+    if(game.sealed){
+      const {x,y,task}=game.sealed;
+      ring(x,y,22,'#bb835a');ring(x,y,15,'#f8cb7b');
+      for(let j=0;j<4;j++){
+        const a=Math.PI*j/2;
+        spark(x+Math.cos(a)*22,y+Math.sin(a)*22,'#ffe9a8',3);
+      }
+      text(x,y-38,task+' · нужна цепочка заданий');
+    }
     function person(cls,x,y,state,flip=false,anim=0,white=false,outfit='steel',back=false){
       x=Math.round(x);y=Math.round(y);const f=art.hero(cls,state,time,anim,outfit,back?-1:1);
       q.fillStyle='#10101b88';q.fillRect(x-9,y-2,18,4);

@@ -158,6 +158,45 @@ const params=signed(user);
     await page.waitForSelector('#owScene',{state:'visible'});
     if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
       Buffer.from(await page.evaluate(()=>window.preview),'base64'));
+    if(process.env.OW_RITUAL){
+      const closed=()=>page.waitForSelector('#owShade',{state:'hidden'});
+      const lands=async()=>{await click('#owMenu');await action('travel');};
+      const card=i=>'.owRegion.r'+i;
+      const follow=async i=>click(card(i)+' [data-do=ritual]');
+      const checkStep=async(i,name)=>page.locator(card(i)+' .owStep.next').filter({hasText:name}).waitFor();
+      await page.waitForTimeout(500);await lands();
+      assert.equal(await page.locator('.r0 .owStep').count(),5);
+      assert.equal(await page.locator('[data-do=arena]').count(),0);
+      await checkStep(0,'Первый луч');
+      await screenshot('ow-ritual459');
+      await follow(0);await closed();
+      assert.equal(state.track.state,'giver');
+      await walk('a',p=>p.x<430);
+      assert.equal(state.track.state,'work');
+      await walk('w',p=>p.y<318);
+      await walk('a',p=>p.x<274);
+      await click('#owUse');
+      await page.waitForFunction(()=>document.querySelector('#owGuide').textContent.includes('Сдать'));
+      await lands();await checkStep(0,'Сдать · Мирон');
+      await follow(0);await closed();assert.equal(state.track.state,'finish');
+      // Walk back to Miron. A goblin may have put the hero in combat by the stump.
+      await walk('d',p=>p.x>=537);
+      await page.waitForTimeout(8400);
+      await lands();await click('.r0 [data-do=mission]');await checkStep(0,'Пока горит огонь');
+      await screenshot('ow-next459');
+      await follow(0);await closed();assert.equal(state.track.id,1);
+      await lands();await follow(1);await closed();
+      assert.equal(state.track.id,2);assert.equal(state.track.n,1);
+      await lands();await checkStep(1,'Две половины');await screenshot('ow-resume459');
+      await follow(2);await page.getByText('Хранитель пробуждён',{exact:true}).waitFor();
+      assert.equal(await page.locator('.r2 [data-do=arena]').count(),1);
+      await screenshot('ow-open459');
+      await click('.r2 [data-do=arena]');await closed();
+      assert.equal(state.track.state,'boss');
+      assert.ok(state.mobs.some(m=>m.kind==='lord'&&m.bio===2));
+      assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+      console.log('PASS keeper quest start, submission, next step, cross-biome resume and final awakening');return;
+    }
     if(process.env.OW_GUIDE){
       const inWorld=()=>page.waitForSelector('#owScene',{state:'visible',timeout:15000});
       const closed=()=>page.waitForSelector('#owShade',{state:'hidden'});
@@ -204,15 +243,12 @@ const params=signed(user);
       await entry();await panelText('#owHero','Орк');
       assert.equal(state.party.active,1);
       await click('#owMenu');await action('travel');
-      await panelText('#owShade','Для боя квесты не нужны');
-      await screenshot('ow-bossguide458');
-      await action('bossPath');await closed();await panelText('#owGuide','Меднорог');
-      await click('#owGuide');await click('.owRegion.r0 [data-do=arena]');await closed();
-      assert.ok(state.mobs.some(m=>m.kind==='lord'));
-      assert.equal(state.track.state,'boss');
-      await page.waitForTimeout(2100);await screenshot('ow-route458');
+      await panelText('.owStep.next','Первый луч');
+      assert.equal(await page.locator('[data-do=arena]').count(),0);
+      await click('.r0 [data-do=ritual]');await closed();
+      await panelText('#owGuide','Осмотреть');assert.equal(state.track.id,0);
       assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-      console.log('PASS Tower and world slots, two class changes, quest arrows, optional boss access');return;
+      console.log('PASS Tower and world slots, class changes, quest arrows and mandatory boss quests');return;
     }
     if(process.env.OW_STORY){
       await page.waitForTimeout(650);

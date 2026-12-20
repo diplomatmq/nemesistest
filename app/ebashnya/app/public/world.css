@@ -198,4 +198,15 @@
 #ow .owMember span{color:#9df6c2;font-size:13px;line-height:38px;margin-top:auto}
 #ow .owMember button:first-of-type:not(span+button){margin-top:auto}
 #ow .owJob.marked{border-color:#f7c772}
+#ow .owSteps{clear:both;margin:10px 0;background:#191522;padding:9px 8px;border:1px solid #55415b}
+#ow .owStepTitle{color:#ffdc91;font-weight:bold;font-size:13px;margin:2px 3px 7px}
+#ow .owStep{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.55;color:#b9aaca;padding:5px 3px}
+#ow .owStep i{flex:none;display:grid;place-items:center;width:19px;height:19px;border:1px solid #61526d;background:#30253c;font:inherit}
+#ow .owStep.next{color:#ffde9a;background:#3a2a33}
+#ow .owStep.next i{color:#281623;background:#ffbc5d;border-color:#ffc884}
+#ow .owStep.done{color:#86d3b9}
+#ow .owStep.done i{background:#1b3d3d;border-color:#529a87}
+#ow .owStep.done i:after{content:"";width:10px;height:5px;border-left:3px solid #94ffcb;border-bottom:3px solid #94ffcb;transform:translateY(-1px) rotate(-45deg)}
+#ow .owStep small{display:block;color:#ecd9bf;font-size:12px;font-weight:normal;margin:3px 0;overflow-wrap:anywhere}
+#ow .owRegion [data-do=ritual],#ow .owRegion [data-do=mission]{width:100%;margin:1px 0 7px;padding:11px 6px}
 #ow .owRegion summary{color:#93e5d3}

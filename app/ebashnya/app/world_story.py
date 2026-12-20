@@ -72,6 +72,9 @@ SIDE = [
  ("Смена без ламп","пыль для зеркал","Чужое отражение","Кто идёт следом","Тень без хозяина"),
  ("Пустое кресло","угли для очага","Письмо из дома","Непогашенная звезда","Десятый стул")
 ]
+# Four completed deliveries unlock the final assignment. That assignment
+# must be accepted before combat, and can only be delivered after victory.
+BEACON=4
 NAMES={1:"Ивар",2:"Мирон",7:"Лира"}
 SITES=(10,11,12,14)
 # A quest is accepted and delivered separately. Site tokens are held in the
@@ -103,6 +106,49 @@ def journal(p,b):
     return p.setdefault("story",{}).setdefault(str(b),dict(done=[],active={},flags=[],pin=0))
 
 
+def next_required(j):
+    return next((i for i in range(BEACON) if i not in j["done"]),BEACON)
+
+
+def unlocked(j):
+    return bool(j and next_required(j)==BEACON and
+                (str(BEACON) in j["active"] or BEACON in j["done"]))
+
+
+def awake(p,b):
+    return unlocked(p.get("story",{}).get(str(b)))
+
+
+@lru_cache(maxsize=9)
+def ritual(b):
+    # Send the fixed quest descriptions once, without the side quests or secrets.
+    places=dict(zip(SITES,CHAPTERS[b][1]))
+    steps=[]
+    for i,q in enumerate(book(b)[:BEACON+1]):
+        if q["kind"]=="find":
+            task="Осмотри " + " и ".join("«"+places[n]+"»" for n in q["goal"])
+        elif i==BEACON:
+            task="Прими задание у Ивара или здесь, чтобы открыть бой"
+        else:
+            task="Победи врагов" if q["kind"]=="hunt" else "Победи элиту"
+        steps.append(dict(name=q["name"],issuer=NAMES[q["start"]],recipient=NAMES[q["finish"]],
+                          task=task,total=need(q)))
+    return steps
+
+
+def ritual_progress(p,b):
+    j=p.get("story",{}).get(str(b))
+    if not j:
+        return dict(id=0,state="take",n=0)
+    i=next_required(j)
+    q=book(b)[i]
+    row=dict(id=i,state=stage(j,i,q),n=progress(j,i))
+    if row["state"]=="work" and row["n"] and q["kind"]=="find":
+        site=next(n for n in q["goal"] if n not in j["active"][str(i)])
+        row["remaining"]=CHAPTERS[b][1][SITES.index(site)]
+    return row
+
+
 def available(j,i,q):
     return (i not in j["done"] and (q["after"] is None or q["after"] in j["done"]) and
             (not q["hidden"] or q["hidden"] in j["flags"]))
@@ -115,6 +161,27 @@ def need(q):
 def progress(j,i):
     v=j["active"].get(str(i),0)
     return len(v) if isinstance(v,list) else v
+
+
+def stage(j,i,q):
+    if i in j["done"]:
+        return "done"
+    if str(i) not in j["active"]:
+        return "take"
+    return "finish" if progress(j,i)>=need(q) else "work"
+
+
+def follow_ritual(p,b,expected):
+    j=journal(p,b)
+    i=next_required(j)
+    check(type(expected) is int and i==expected and i not in j["done"],"quest")
+    # Resume the same step without clearing already collected items or kills.
+    taking=str(i) not in j["active"]
+    act(p,b,i,None,"take" if taking else "pin")
+    if i==BEACON and taking:
+        j.pop("giver",None)
+        p["arena"]=b
+    return taking
 
 
 def act(p,b,i,who,op):
@@ -200,7 +267,7 @@ def describe(p,b,places,all_rows=False):
             continue
         value=progress(j,i)
         total=need(q)
-        state="take" if str(i) not in j["active"] else "finish" if value==total else "work"
+        state=stage(j,i,q)
         who=q["finish"] if state=="finish" else q["start"]
         target=who
         if state!="work":
@@ -223,7 +290,7 @@ def describe(p,b,places,all_rows=False):
             task="Выйти на улицу"
         row=dict(id=i,name=q["name"],task=task,x=x,y=y,n=value,total=total,state=state,who=who)
         if all_rows:
-            row.update(line=q["line"],reward=payout(b,i),chapter=i<5,secret=i>=9,
+            row.update(line=q["line"],reward=payout(b,i),chapter=i<=BEACON,secret=i>=9,
                        giver=NAMES[q["start"]],recipient=NAMES[q["finish"]])
         rows.append(row)
     if all_rows:

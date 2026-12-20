@@ -133,7 +133,7 @@ class Integration(unittest.TestCase):
         c.run("switch")
         self.assertEqual(c.run("path",key="keeper")["reason"],"level")
         sv=s._save_of(c.uid)
-        sv["owReserve"]["level"]=10
+        ow.party.profile(sv,1)["level"]=10
         s.db.execute("UPDATE saves SET data=? WHERE uid=?",(json.dumps(sv),c.uid))
         s.db.commit()
         c.run("enter")
@@ -146,8 +146,108 @@ class Integration(unittest.TestCase):
         self.assertEqual(h["extra"],["p_blessing"])
         self.assertEqual(h["talent"],9)
         self.assertTrue(c.run("hit",skill=5)["ok"])
-        self.assertEqual(s._save_of(c.uid)["owReserve"]["skills"],{"p_blessing":1})
+        self.assertEqual(ow.party.profile(s._save_of(c.uid),1)["skills"],{"p_blessing":1})
         self.assertNotIn("skills",Client(202).run("enter")["others"][0])
+
+    def test_tower_and_world_share_the_selected_slot(self):
+        c=self.c
+        c.run("enter")
+        old=c.run("create",cls="orc")["sync"]
+        # Previously a world-only switch could leave the two active slots different.
+        c.change(active=1)
+        self.assertEqual(c.run("enter",cls="samurai",slot=0)["party"]["active"],0)
+        s1=c.run("switch")
+        self.assertEqual((s1["party"]["active"],s1["sync"]["cls"],s1["sync"]["owSlot"]),(1,"orc",1))
+        self.assertFalse(ow.party.valid(old,s._save_of(c.uid)))
+        c.run("leave")
+        self.assertEqual(c.run("enter",cls="samurai",slot=0)["reason"],"roster")
+        back=c.run("enter",cls="orc",slot=1)
+        self.assertEqual(back["party"]["active"],1)
+        t=c.run("tower",rev=back["sync"]["owRev"])["sync"]
+        self.assertEqual((t["cls"],t["owSlot"]),("samurai",0))
+        c.change(active=1)
+        self.assertEqual(c.run("enter")["party"]["active"],0)
+        # Simulate the save received after using the Tower class picker.
+        sv=s._save_of(c.uid)
+        sv.update(cls="mage",skills={},path=None)
+        s.db.execute("UPDATE saves SET data=? WHERE uid=?",(json.dumps(sv),c.uid))
+        s.db.commit()
+        r=c.run("enter",slot=0,cls="mage")
+        self.assertEqual(r["party"]["heroes"][r["party"]["active"]]["cls"],"mage")
+
+    def test_class_prices_in_both_slots(self):
+        c=self.c
+        s.db.execute("UPDATE players SET stars=75 WHERE id=?",(c.uid,))
+        s.db.commit()
+        self.assertEqual(c.run("enter")["mainPrice"],0)
+        for i in [True,-1,None,1,2,"0"]:
+            self.assertFalse(c.run("reclass",slot=i,price=0,cls="monk")["ok"])
+        self.assertEqual(c.run("reclass",slot=0,price=25,cls="orc")["reason"],"price")
+        c.run("create",cls="paladin")
+        c.run("switch")
+        r=c.run("reclass",slot=1,price=25,cls="orc")
+        self.assertEqual((r["mainPrice"],r["balance"],r["sync"]["cls"]),(0,50,"orc"))
+        r=c.run("reclass",slot=0,price=0,cls="vampire")
+        self.assertEqual((r["sync"]["owReserve"]["cls"],r["sync"]["cls"]),("vampire","orc"))
+        self.assertEqual((r["mainPrice"],r["balance"]),(25,50))
+        self.assertFalse(s._stars_state(c.uid)["class_free"])
+        self.assertEqual(c.run("reclass",slot=0,price=0,cls="knight")["reason"],"price")
+        self.assertEqual(c.run("reclass",slot=0,price=25,cls="orc")["reason"],"class")
+        c.change(combat_until=time.time()+3)
+        self.assertEqual(c.run("reclass",slot=0,price=25,cls="knight")["reason"],"combat")
+        c.change(combat_until=0)
+        r=c.run("reclass",slot=0,price=25,cls="knight")
+        self.assertEqual(r["balance"],25)
+        self.assertEqual(r["party"]["active"],1)
+        self.assertEqual([h["level"] for h in r["party"]["heroes"]],[12,1])
+        self.assertEqual([h["cls"] for h in c.run("enter")["party"]["heroes"]],["knight","orc"])
+        self.assertEqual(s.db.execute("SELECT class_changes FROM players WHERE id=?",(c.uid,)).fetchone()[0],2)
+
+    def test_journal_acceptance_giver_and_delivery(self):
+        c=self.c
+        c.run("enter")
+        q=lambda op,i=0:c.run("quest",op=op,id=i)
+        self.assertFalse(q("take",4)["ok"])
+        self.assertFalse(q("take",9)["ok"])
+        r=q("take")
+        self.assertEqual((r["track"]["state"],r["track"]["x"],r["track"]["y"]),("giver",411,322))
+        self.assertEqual((r["journal"]["rows"][0]["giver"],r["journal"]["rows"][0]["recipient"]),("Ивар","Мирон"))
+        self.assertFalse(q("take")["ok"])
+        self.assertEqual(q("pin")["track"]["x"],255)
+        self.assertEqual(q("giver")["track"]["x"],411)
+        c.change(x=411,y=322)
+        self.assertEqual(q("view")["track"]["state"],"work")
+        c.change(x=255,y=305)
+        r=c.run("use",place=10)
+        self.assertEqual((r["track"]["state"],r["track"]["x"]),("finish",548))
+        self.assertFalse(q("finish")["ok"])
+        self.assertIsNone(q("unpin")["track"])
+        self.assertEqual(q("pin")["track"]["n"],1)
+        c.change(x=548,y=306)
+        self.assertEqual(q("finish")["sync"]["gold"],102)
+        self.assertFalse(q("finish")["ok"])
+
+    def test_boss_and_quest_routes_away_from_origin(self):
+        c=self.c
+        c.run("enter")
+        ow.regions.award(s.db,c.uid,None,4)
+        s.db.commit()
+        ox=ow.regions.village(5)*ow.regions.W
+        c.run("travel",destination=5)
+        self.assertEqual(c.run("quest",op="take",id=0)["track"]["x"],ox+411)
+        c.change(x=ox+379,y=280)
+        r=c.run("use",place=ow.regions.address(ow.regions.village(5),0)+8)
+        self.assertEqual((r["track"]["id"],r["track"]["x"]),(0,ox+480))
+        self.assertEqual(r["track"]["task"],"Выйти на улицу")
+        self.assertEqual(c.run("quest",op="view")["journal"]["rows"][0]["id"],0)
+        self.assertEqual(c.run("travel",destination=5,arena=True)["reason"],"inside")
+        c.change(x=ox+480,y=405)
+        c.run("use",place=ow.regions.address(ow.regions.village(5),0))
+        self.assertEqual(c.run("quest",op="boss")["track"]["x"],ox+2*ow.regions.W+626)
+        r=c.run("travel",destination=5,arena=True)
+        self.assertEqual(r["track"]["state"],"boss")
+        self.assertEqual(r["track"]["task"],ow.regions.LORDS[5])
+        self.assertEqual(c.run("travel",destination=5)["track"]["id"],0)
 
     def test_tower_swap_and_rating(self):
         c=self.c
@@ -264,7 +364,7 @@ class Integration(unittest.TestCase):
             c.change(x=x,y=y)
         def job(i,op):
             return c.run("quest",op=op,id=i)
-        self.assertFalse(job(0,"take")["ok"])
+        self.assertFalse(job(0,"finish")["ok"])
         go(1)
         self.assertFalse(job(4,"take")["ok"])
         self.assertTrue(job(0,"take")["ok"])
@@ -296,7 +396,9 @@ class Integration(unittest.TestCase):
         credit("champion")
         go(1)
         self.assertTrue(job(3,"finish")["ok"])
-        self.assertEqual(c.run("travel",destination=0,arena=True)["reason"],"ritual")
+        self.assertTrue(c.run("travel",destination=0,arena=True)["ok"])
+        c.run("travel",destination=0)
+        go(1)
         self.assertEqual(job(4,"take")["awakened"],[0])
         self.assertTrue(any(m["kind"]=="lord" for m in c.run("travel",destination=0,arena=True)["mobs"]))
         self.assertTrue(credit("lord")["track"]["state"]=="finish")
@@ -449,8 +551,7 @@ class Integration(unittest.TestCase):
                 self.assertEqual(c.run("travel",destination=i)["reason"],"gate")
                 ow.regions.award(s.db,c.uid,None,i-1)
                 s.db.commit()
-            self.assertEqual(c.run("travel",destination=i,arena=True)["reason"],"ritual")
-            c.change(story={str(i):dict(done=[0,1,2,3],pin=4,flags=[],active={"4":0})})
+            self.assertEqual(c.run("quest",op="view")["journal"]["done"],0)
             r=c.run("travel",destination=i,arena=True)
             self.assertEqual(r["map"]["bio"],i)
             self.assertTrue(all(z["biome"]==i for z in r["map"]["zones"]))
@@ -480,7 +581,6 @@ class Integration(unittest.TestCase):
         for c in (a,b,member):
             c.run("enter")
             self.assertFalse(c.run("travel",destination=1)["ok"])
-            c.change(story={"0":dict(done=[0,1,2,3],pin=4,flags=[],active={"4":0})})
             r=c.run("travel",destination=0,arena=True)
             m=next(m for m in r["mobs"] if m["kind"]=="lord")
             self.assertGreater(m["maximum"],1000000)
@@ -811,11 +911,12 @@ class Integration(unittest.TestCase):
             else:
                 self.fail("no loot")
         sv=s._save_of(c.uid)
-        self.assertEqual(sv["inv"],[])
-        self.assertEqual(len(sv["owReserve"]["inv"]),2)
+        self.assertEqual(sv["owSlot"],1)
+        self.assertEqual(ow.party.profile(sv,0)["inv"],[])
+        self.assertEqual(len(ow.party.profile(sv,1)["inv"]),2)
         self.assertGreater(sv["gold"],42)
-        self.assertGreater(sv["owReserve"]["xp"],0)
-        self.assertEqual(sv["xp"],0)
+        self.assertGreater(ow.party.profile(sv,1)["xp"],0)
+        self.assertEqual(ow.party.profile(sv,0)["xp"],0)
         self.assertEqual(c.run("enter")["party"]["gold"],sv["gold"])
 
     def test_all_active_tower_spells(self):

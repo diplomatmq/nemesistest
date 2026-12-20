@@ -188,4 +188,14 @@
 #ow .owRegion .owKeeper{float:right;width:64px;height:60px;image-rendering:pixelated}
 #ow .owRegion{display:flow-root}
 #ow .owRegion details{font-size:12px;color:#edcfad;cursor:pointer;margin:8px 0}
+#ow .owRoster{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
+#ow .owMember{display:flex;flex-direction:column;align-items:stretch;text-align:center;background:#191626;border:2px solid #554261;padding:7px 3px}
+#ow .owMember.selected{background:#1b292e;border-color:#509e8c}
+#ow .owMember small,#ow .owBy{color:#92d8c8;font-size:12px}
+#ow .owMember img{width:64px;height:60px;object-fit:contain;align-self:center;image-rendering:pixelated}
+#ow .owMember strong{font-size:13px;overflow-wrap:anywhere;margin-bottom:6px}
+#ow .owMember button{font-size:12px;padding:7px 2px}
+#ow .owMember span{color:#9df6c2;font-size:13px;line-height:38px;margin-top:auto}
+#ow .owMember button:first-of-type:not(span+button){margin-top:auto}
+#ow .owJob.marked{border-color:#f7c772}
 #ow .owRegion summary{color:#93e5d3}

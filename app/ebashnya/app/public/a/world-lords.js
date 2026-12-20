@@ -292,7 +292,8 @@ window.WorldLords=(()=>{
     bar.style.setProperty('--hp',(100*m.hp/m.maximum)+'%');
     const age=s?now-s.at:9;
     const line=age<.62?s.title+' · '+(age<0?(-age).toFixed(1)+' с':'удар')+'\n'+s.hint:
-      m.fighters+' бойц. · твой урон '+m.mine;
+      m.mine?m.fighters+' бойц. · твой урон '+m.mine:
+      'Подойди и атакуй · уклоняйся от меток\nПроход получит автор последнего удара и его клан';
     if(help.textContent!==line)help.textContent=line;
     help.className=age<0?(danger?'danger':'clear'):'';
     if(age<0&&heard!==s.start){

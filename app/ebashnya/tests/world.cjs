@@ -76,7 +76,7 @@ const params=signed(user);
         BackButton:{show(){},hide(){},onClick(fn){window.testBack=fn;}},
         openLink(){throw Error('External link');}}};
     },{initData:String(params),user,desktop});
-    await page.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded'});
+    await page.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded',timeout:60000});
     await page.waitForSelector('#title.pixelTitle #tcv',{state:'visible',timeout:30000});
     if(desktop){
       assert.deepEqual(await page.evaluate(()=>window.fsCalls),[]);
@@ -87,14 +87,16 @@ const params=signed(user);
     await page.waitForTimeout(2100);
     let pixels=await grid('#cv');
     await screenshot('ow-tower');
-    if(process.env.OW_STORY){
+    if(process.env.OW_STORY||process.env.OW_GUIDE){
       if(await page.isVisible('[data-do=enter]'))await action('close');
       await click('[data-tab=hero]');await click('[data-act=tower-recruit]');
       await click('[data-act=tower-choice][data-id=paladin]');await click('[data-act=tower-confirm]');
       await page.locator('#v-hero .hclass').filter({hasText:'Паладин'}).waitFor();
-      await click('[data-act=tower-swap]');
-      await page.locator('#v-hero .hclass').filter({hasText:'Рыцарь'}).waitFor();
-      await page.waitForTimeout(3200);await screenshot('ow-heroes456');
+      if(!process.env.OW_GUIDE){
+        await click('[data-act=tower-swap]');
+        await page.locator('#v-hero .hclass').filter({hasText:'Рыцарь'}).waitFor();
+        await page.waitForTimeout(3200);await screenshot('ow-heroes456');
+      }
       await click('[data-tab=tower]');
     }
     if(process.env.OW_PREVIEW)await page.evaluate(()=>{
@@ -156,6 +158,62 @@ const params=signed(user);
     await page.waitForSelector('#owScene',{state:'visible'});
     if(process.env.OW_PREVIEW)require('node:fs').writeFileSync(path.join(os.tmpdir(),'ow-preview.webm'),
       Buffer.from(await page.evaluate(()=>window.preview),'base64'));
+    if(process.env.OW_GUIDE){
+      const inWorld=()=>page.waitForSelector('#owScene',{state:'visible',timeout:15000});
+      const closed=()=>page.waitForSelector('#owShade',{state:'hidden'});
+      const panelText=async(selector,part)=>page.locator(selector).filter({hasText:part}).first().waitFor();
+      const entry=async()=>{await click('[data-tab=tower]');await click('#owEntry');await inWorld();};
+      const towerHero=async name=>{
+        await click('#owMenu');await action('exit');await page.waitForSelector('#ow',{state:'hidden'});
+        await click('[data-tab=hero]');await panelText('#v-hero .hclass',name);
+      };
+      await page.waitForTimeout(500);
+      assert.equal(state.party.active,1);
+      await panelText('#owHero','Паладин');
+      await click('#owGuide');await panelText('.owJob','Заказчик');
+      await screenshot('ow-quests458');
+      await click('[data-do=mission][data-value="take-0"]');await closed();
+      await panelText('#owGuide','Заказчик');assert.equal(state.track.state,'giver');
+      await page.waitForTimeout(2600);await screenshot('ow-arrow458');
+      await click('#owGuide');await click('[data-do=pin][data-value="0"]');await closed();
+      await panelText('#owGuide','Осмотреть');
+      await click('#owGuide');await click('[data-do=mission][data-value="giver-0"]');await closed();
+      await walk('a',p=>p.x<=427);await panelText('#owGuide','Осмотреть');
+      await click('#owGuide');await action('unpin');await closed();
+      assert.equal(state.track,null);
+      await click('#owHero');await page.locator('.owRoster').waitFor();
+      await page.waitForTimeout(2400);await screenshot('ow-slots458');
+      for(const [slot,cls,price] of [[0,'vampire','бесплатно'],[1,'orc','25']]){
+        await click('[data-do=recruitList][data-value="'+slot+'"]');
+        await click('[data-do=replace][data-value="'+slot+'-'+cls+'"]');
+        assert.match(await page.locator('#owShade').innerText(),/Баланс · 60/);
+        assert.ok((await page.locator('[data-do=payClass]').innerText()).includes(price));
+        await action('payClass');await page.locator('.owRoster').waitFor();
+        assert.equal(state.party.heroes[slot].cls,cls);
+        assert.equal(state.party.active,1);
+      }
+      await click('.owRoster [data-do=swap]');await closed();await panelText('#owHero','Вампир');
+      await towerHero('Вампир');await screenshot('ow-main458');
+      await click('#v-hero [data-act=pickclass]');await click('[data-act=cls][data-id=shaman]');
+      await click('#clsokBtn');await click('[data-act=cf-ok]');
+      await panelText('#v-hero .hclass','Шаман');
+      await entry();await panelText('#owHero','Шаман');
+      assert.equal(state.party.active,0);
+      await towerHero('Шаман');
+      await click('[data-act=tower-swap]');await panelText('#v-hero .hclass','Орк');
+      await entry();await panelText('#owHero','Орк');
+      assert.equal(state.party.active,1);
+      await click('#owMenu');await action('travel');
+      await panelText('#owShade','Для боя квесты не нужны');
+      await screenshot('ow-bossguide458');
+      await action('bossPath');await closed();await panelText('#owGuide','Меднорог');
+      await click('#owGuide');await click('.owRegion.r0 [data-do=arena]');await closed();
+      assert.ok(state.mobs.some(m=>m.kind==='lord'));
+      assert.equal(state.track.state,'boss');
+      await page.waitForTimeout(2100);await screenshot('ow-route458');
+      assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+      console.log('PASS Tower and world slots, two class changes, quest arrows, optional boss access');return;
+    }
     if(process.env.OW_STORY){
       await page.waitForTimeout(650);
       await screenshot('ow-village456');
@@ -277,6 +335,7 @@ const params=signed(user);
     }
     if(process.env.OW_LOADOUT){
       const cls=process.env.OW_LOADOUT;
+      if(!state.party.active){await click('#owSwap');await page.waitForTimeout(500);}
       await click('#owHero');
       await page.locator('.owEquipment').waitFor();
       await screenshot('ow-gear-'+cls);
@@ -305,7 +364,6 @@ const params=signed(user);
       await page.keyboard.press('Escape');await action('exit');
       await page.waitForSelector('#ow',{state:'hidden'});
       await click('[data-tab=hero]');
-      await click('[data-act=tower-swap]');
       await page.locator('#v-hero .hclass').filter({hasText:'Паладин'}).waitFor();
       await page.waitForTimeout(1400);await screenshot('ow-tower-second');
       await click('#v-hero [data-act=learn][data-id=holy_light]');

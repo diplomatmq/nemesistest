@@ -1061,13 +1061,13 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <div id="toasts"></div>
 
 <!-- ================= GAME LOGIC (no DOM) ================= -->
-<link rel="stylesheet" href="world.css?v=457">
+<link rel="stylesheet" href="world.css?v=458">
 <link rel="preload" href="a/creators.png?v=453" as="image">
-<script src="a/world-art.js?v=457"></script>
-<script src="a/world-field.js?v=457"></script>
-<script src="a/world-entrance.js?v=457"></script>
-<script src="a/world-lords.js?v=457"></script>
-<script src="world.js?v=457"></script>
+<script src="a/world-art.js?v=458"></script>
+<script src="a/world-field.js?v=458"></script>
+<script src="a/world-entrance.js?v=458"></script>
+<script src="a/world-lords.js?v=458"></script>
+<script src="world.js?v=458"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -9009,7 +9009,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='457';
+const APP_VER='458';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -10737,6 +10737,7 @@ function buy(i){
 function acceptTower(patch){
   if(!patch||(S.owRev||0)>=patch.owRev)return;
   clearTimeout(saveTimer);saveTimer=0;cloudDirty=false;
+  if(S.cls!==patch.cls||S.owSlot!==patch.owSlot){bagSel=null;heroView='skills';}
   Object.assign(S,patch);
   for(const slot of L.SLOTS)if(!(slot in S.eq))S.eq[slot]=null;
   for(const it of S.inv)fixName(it);
@@ -14125,7 +14126,7 @@ function start(data){
       try{return await cloudFlush(ctl.signal);}finally{clearTimeout(timer);}
     },
     tower:()=>setTab('tower'), auto:()=>AUTO.on, stopAuto:()=>autoStop('Автофарм остановлен'),
-    current:()=>S.cls, nav:()=>EmberNet.nav({tab,modal:!$('modal').hidden}),
+    current:()=>S.cls, slot:()=>S.owSlot||0, nav:()=>EmberNet.nav({tab,modal:!$('modal').hidden}),
     ready:()=>!towerSwitching&&!!S?.cls&&!titleOn&&!busy&&!fight&&!duel&&!GRS&&!AUTO.on&&!fightGoPending&&!window.__mbBusy&&$('modal').hidden,
     next:()=>S?.room||1, portrait:mbPortrait, item:tid=>Object.hasOwn(L.TMAP,tid)?itemIcon(tid):null, classes:L.CLASSES, enemies:L.ENEMIES,
     loadWorldCast, skills:L.SKILLS, icon:k=>SKI[k], totem:k=>SHT_IMG[k]?.c,

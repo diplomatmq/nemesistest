@@ -88,7 +88,7 @@ def book(b):
         q("Пока горит огонь",2,2,forge,"hunt",3+b%3,0),
         q("Две половины",2,7,clue,"find",[11,12],1),
         q("Последний караул",7,1,warning,"elite",1+b//4,2),
-        q("Огонь маяка",1,1,"Я открою тропу к хранителю. Сражайся с ним вместе с другими. Ключ достанется нанёсшему последний удар и его клану.","lord",1,3),
+        q("Огонь маяка",1,1,"Для маяка нужна искра хранителя. Поучаствуй в победе над ним и вернись ко мне. Ключ достанется нанёсшему последний удар и его клану.","lord",1,3),
         q(side,7,1,"Обоз опаздывает уже третий день. Доставь Ивару "+material+".","find",[a,c]),
         q("Обратный путь",1,7,"Отнеси Лире мою записку. По дороге осмотри жильё у тракта, там могли остаться выжившие.","herbal",1,5),
         q(errand,2,2,"Мне нужен крепкий металл. Отбей у старшей стражи скобы для ворот.","mini",1),
@@ -101,10 +101,6 @@ def book(b):
 
 def journal(p,b):
     return p.setdefault("story",{}).setdefault(str(b),dict(done=[],active={},flags=[],pin=0))
-
-
-def unlocked(j):
-    return "4" in j["active"] or 4 in j["done"]
 
 
 def available(j,i,q):
@@ -123,21 +119,31 @@ def progress(j,i):
 
 def act(p,b,i,who,op):
     j=journal(p,b)
-    check(type(i) is int and 0<=i<12,"quest")
+    if op=="unpin":
+        j.update(pin=None)
+        j.pop("giver",None)
+        return 0
+    check(type(i) is int and 0<=i<len(book(b)),"quest")
     q=book(b)[i]
     check(available(j,i,q),"quest")
     key=str(i)
-    if op=="pin":
+    if op in ("pin","giver"):
         j["pin"]=i
+        j.pop("giver",None)
+        if op=="giver" and key in j["active"] and progress(j,i)<need(q):
+            j["giver"]=i
         return 0
     if key not in j["active"]:
-        check(op=="take" and q["start"]==who,"quest")
+        check(op=="take" and who in (None,q["start"]),"quest")
         j["active"][key]=[] if q["kind"]=="find" else 0
         j["pin"]=i
+        # A journal acceptance counts immediately. Visiting the issuer is optional.
+        j["giver"]=i
         return 0
     check(op=="finish" and q["finish"]==who and progress(j,i)>=need(q),"quest")
     del j["active"][key]
     j["done"].append(i)
+    j.pop("giver",None)
     j["pin"]=next((n for n,t in enumerate(book(b)) if available(j,n,t)),None)
     return payout(b,i)
 
@@ -170,10 +176,23 @@ def record(p,b,event,site=None):
             j["active"][k]=min(need(q),j["active"][k]+1)
 
 
+def boss_target(b,lord=None):
+    x,y=land.anchor(b)*land.W+626,350
+    if lord:
+        x,y=lord["x"],lord["y"]
+    return dict(state="boss",task=land.LORDS[b],x=x,y=y,respawn=lord.get("respawn",0) if lord else 0)
+
+
 def describe(p,b,places,all_rows=False):
     j=journal(p,b)
     ox=land.village(b)*land.W
     rows=[]
+    giver=j.get("giver")
+    if giver is not None:
+        gx,gy=places[book(b)[giver]["start"]][:2]
+        if (progress(j,giver)>=need(book(b)[giver]) or
+                (not p.get("room") and (p["x"]-ox-gx)**2+(p["y"]-gy)**2<=42**2)):
+            j.pop("giver",None)
     for i,q in enumerate(book(b)):
         if not available(j,i,q):
             continue
@@ -186,6 +205,9 @@ def describe(p,b,places,all_rows=False):
         target=who
         if state!="work":
             task=("Сдать · " if state=="finish" else "Поговорить · ")+NAMES[who]
+        elif not all_rows and j.get("giver")==i:
+            state="giver"
+            task="Заказчик · "+NAMES[who]
         elif q["kind"]=="find":
             target=next(n for n in q["goal"] if n not in j["active"][str(i)])
             task="Осмотреть · "+places[target][3]
@@ -194,13 +216,15 @@ def describe(p,b,places,all_rows=False):
                          "mini":("Победить мини-босса",(125,502)),"lord":(land.LORDS[b],(land.W*2+626,350)),
                          "artisan":("Зайти к Раде",9),"herbal":("Зайти к Тиму",8)}[q["kind"]]
         x,y=places[target][:2] if isinstance(target,int) else target
-        if p.get("room"):
-            i,k=land.cell(p)
-            x,y=i*land.W+480,k*land.H+405
+        x+=ox
+        if p.get("room") and not all_rows:
+            cx,cy=land.cell(p)
+            x,y=cx*land.W+480,cy*land.H+405
             task="Выйти на улицу"
-        row=dict(id=i,name=q["name"],task=task,x=ox+x,y=y,n=value,total=total,state=state,who=who)
+        row=dict(id=i,name=q["name"],task=task,x=x,y=y,n=value,total=total,state=state,who=who)
         if all_rows:
-            row.update(line=q["line"],reward=payout(b,i),chapter=i<5,secret=i>=9)
+            row.update(line=q["line"],reward=payout(b,i),chapter=i<5,secret=i>=9,
+                       giver=NAMES[q["start"]],recipient=NAMES[q["finish"]])
         rows.append(row)
     if all_rows:
         return dict(rows=rows,chapter=CHAPTERS[b][0],done=len(j["done"]),ending=CHAPTERS[b][-1] if 4 in j["done"] else "")

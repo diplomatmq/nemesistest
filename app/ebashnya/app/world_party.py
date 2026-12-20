@@ -113,6 +113,10 @@ def initialize(p,sv):
         if "sheet" not in h:
             h.update(legacyGear=h["gear"],legacyPack=h.get("pack",[0,0]))
     migrate(p,sv)
+    # The Tower is authoritative on entry, including parties saved before v458.
+    if p["active"]!=sv.get("owSlot",0):
+        combat.clear(p)
+        p["active"]=sv.get("owSlot",0)
 
 
 def swap(sv):
@@ -142,14 +146,28 @@ def valid(data,old):
             (not old.get("owReserve") or data.get("cls")!=old["owReserve"]["cls"]))
 
 
-def reclass(server,uid,sv,p,key,now):
-    check(len(p["heroes"])==2 and isinstance(key,str) and key in combat.KITS and
+def reclass(server,uid,sv,p,key,now,index,price):
+    check(type(index) is int and 0<=index<len(p["heroes"]),"class")
+    check(isinstance(key,str) and key in combat.KITS and
           key not in [h["cls"] for h in p["heroes"]],"class")
-    check(not p["heroes"][1]["dead"] and now>=p.get("combat_until",0) and not p.get("effects"),"combat")
+    check(not p["heroes"][index]["dead"] and now>=p.get("combat_until",0) and not p.get("effects"),"combat")
     check(not server.cls_locked() or uid in server.ADMIN_IDS,"cls_lock")
-    price=server.PRICE["class"]
+    # The Tower and the world share one free main-class change. Companion
+    # changes never consume this allowance. Check the quoted price in the write.
     db=server.db
-    check(db.execute("UPDATE players SET stars=stars-? WHERE id=? AND stars>=?",(price,uid,price)).rowcount==1,"balance")
-    db.execute("INSERT INTO star_ledger(uid,delta,what,n,ts) VALUES(?,?,?,?,?)",(uid,-price,"companion",1,now))
-    profile(sv,1).update(cls=key,skills={},path=None)
-    bind(p,sv,1)
+    normal=server.PRICE["class"]
+    check(type(price) is int and (price==normal or (index==0 and price==0)),"price")
+    if index==0:
+        changed=db.execute("""UPDATE players SET stars=stars-?,class_changes=COALESCE(class_changes,0)+1
+                            WHERE id=? AND stars>=? AND
+                            CASE WHEN COALESCE(class_changes,0)=0 THEN 0 ELSE ? END=?""",
+                           (price,uid,price,normal,price)).rowcount
+        if not changed:
+            check(price==(0 if server._stars_state(uid)["class_free"] else normal),"price")
+            check(False,"balance")
+    else:
+        check(db.execute("UPDATE players SET stars=stars-? WHERE id=? AND stars>=?",(price,uid,price)).rowcount==1,"balance")
+    db.execute("INSERT INTO star_ledger(uid,delta,what,n,ts) VALUES(?,?,?,?,?)",
+               (uid,-price,"companion" if index else "class",1,now))
+    profile(sv,index).update(cls=key,skills={},path=None)
+    bind(p,sv,index)

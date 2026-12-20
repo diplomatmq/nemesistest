@@ -42,6 +42,9 @@ with s.db_lock:
     guest_save=dict(sv,owner=guest["id"],cls="mage",room=53,maxCleared=52,st=dict(sv["st"],wins=52,bosses=1))
     s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(guest["id"],json.dumps(guest_save),52052012,sv["savedAt"]))
     s.open_world.backfill(s.db)
+    if os.environ.get("OW_GUIDE"):
+        s.db.execute("UPDATE players SET stars=60 WHERE id=?",(u["id"],))
+        s.db.commit()
     if os.environ.get("OW_STORY"):
         for n in range(9):
             s.open_world.regions.award(s.db,u["id"],None,n)
@@ -50,7 +53,6 @@ with s.db_lock:
         ow=s.open_world
         p=ow.initial(sv,time.time())
         p["heroes"].append(ow.new_hero("paladin"))
-        p["story"]={str(i):dict(done=[0,1,2,3],active={"4":0},flags=[],pin=4) for i in range(9)}
         s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
                      (u["id"],json.dumps(p),"{}",0))
         for i in range(9):

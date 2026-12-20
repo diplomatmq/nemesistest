@@ -191,7 +191,7 @@ def patrol(m, origin, now, people, p, hero):
     # speed it up; threat and attack times are measured on the server.
     x,y=origin[:2]
     lord=m["kind"]=="lord"
-    targets=[a for a in people if (not lord or a.get("awake")) and near(a,x,y)<(240 if lord else 175)]
+    targets=[a for a in people if near(a,x,y)<(240 if lord else 175)]
     closest=min(targets,key=lambda a:near(m,a["x"],a["y"]),default=None)
     distance=near(m,closest["x"],closest["y"]) if closest else math.inf
     dt=min(.45,max(0,now-m.get("stamp",now)))
@@ -252,8 +252,6 @@ def monsters(db, clan, rows, now, p, others, target=None):
         town=regions.hub(i,j)
         source=([(a+regions.W*i,b,k,t) for a,b,k,t in SPAWNS] if town else regions.wild(i,j)[1])
         for n,spec in enumerate(source):
-            if spec[3]=="lord" and not story.unlocked(story.journal(p,regions.biome(i))):
-                continue
             if not town or regions.cell(p)!=(i,j):
                 if abs(spec[0]-p["x"])>850 or abs(spec[1]-p["y"])>620:
                     continue
@@ -277,8 +275,7 @@ def monsters(db, clan, rows, now, p, others, target=None):
     stored=dict(db.execute("SELECT slot,state FROM ow_encounter WHERE slot IN ("+
                           ",".join("?"*len(specs))+")",tuple(specs)).fetchall())
     hero=p["heroes"][p["active"]]
-    awake=story.unlocked(story.journal(p,regions.biome(regions.cell(p)[0])))
-    players=[a for a in others+[dict(x=p["x"],y=p["y"],mark=p["mark"],dead=hero["dead"],awake=awake)]
+    players=[a for a in others+[dict(x=p["x"],y=p["y"],mark=p["mark"],dead=hero["dead"])]
              if not a["dead"] and regions.biome(regions.cell(a)[0])==regions.biome(regions.cell(p)[0]) and not (regions.hub(*regions.cell(a)) and 365<a["x"]%regions.W<610 and 274<a["y"]<375)]
     result={}
     for slot,(idx,spec) in specs.items():
@@ -347,9 +344,9 @@ def run(server, user, b, cfg):
     check(cfg.enabled and isinstance(cmd, str) and sid and sid == b.get("sid") and
           server._session_ok(uid, sid), "session")
     allowed = {"status": [], "shop": [], "refill":["version","key"], "convert":["version","key","quote"],
-               "buy":["version","key","pack"], "enter":[], "create":["cls"], "move":["x","y","steps","zone","rev","inside"],
+               "buy":["version","key","pack"], "enter":["slot","cls"], "create":["cls"], "move":["x","y","steps","zone","rev","inside"],
                "hit":["mob","skill","steps"], "equip":["slot"], "switch":[], "train":["what"],
-               "path":["key"], "tower":["rev","recruit"], "reclass":["cls","price"], "travel":["destination","arena"],
+               "path":["key"], "tower":["rev","recruit"], "reclass":["cls","price","slot"], "travel":["destination","arena"],
                "quest":["id","op","steps"], "contracts":["id","op","role"], "temper":[],
                "projects":[], "give":["project"], "use":["place","period","steps"], "leave":[], "say":["text"],
                "atlas":[]}
@@ -389,6 +386,8 @@ def run(server, user, b, cfg):
     if cmd in ("enter","tower"):
         sv=sv or server._save_of(uid)
         check(sv and sv["cls"] in CLASSES,"save")
+        if cmd=="enter" and ("slot" in b or "cls" in b):
+            check(b.get("cls")==sv["cls"] and b.get("slot")==sv.get("owSlot",0),"roster")
         if p and not sv.get("owRev") and "sheet" in p["heroes"][0]:
             # The Tower accepted a fresh generation after a restart.
             db.execute("DELETE FROM ow_reward WHERE uid=?",(uid,))
@@ -427,7 +426,7 @@ def run(server, user, b, cfg):
         check("sheet" in p["heroes"][0],"session")
         check(type(b.get("seq")) is int and p["seq"] < b["seq"] < 2**53, "replay")
         p["seq"] = b["seq"]
-        if cmd in ("create","train","path","equip","reclass","use","temper","contracts","quest"):
+        if cmd in ("create","train","path","equip","reclass","switch","use","temper","contracts","quest"):
             sv=server._save_of(uid)
             check(sv,"save")
     p.pop("stance",None)
@@ -469,8 +468,11 @@ def run(server, user, b, cfg):
     def travel(n,arena=False):
         check(type(n) is int and n in access,"gate")
         check(not p.get("room"),"inside")
-        check(not arena or story.unlocked(story.journal(p,n)),"ritual")
         check(now>=p.get("combat_until",0) and not p.get("effects"),"combat")
+        if arena:
+            p["arena"]=n
+        else:
+            p.pop("arena",None)
         p["x"],p["y"]=(regions.anchor(n)*regions.W+420,349) if arena else regions.home_pos(n)
         p.update(credit=0,tick=now,vx=0,vy=0)
         combat.clear(p)
@@ -526,13 +528,17 @@ def run(server, user, b, cfg):
     elif cmd=="quest":
         op=b.get("op")
         if op!="view":
-            check(op in ("take","finish","pin"),"quest")
-            who=None
-            if op!="pin":
-                check(not p.get("room") and regions.hub(*regions.cell(p)),"range")
-                who=min(story.NAMES,key=lambda n:near(p,regions.village(bio)*regions.W+village[n][0],village[n][1]))
-                check(near(p,regions.village(bio)*regions.W+village[who][0],village[who][1])<=42,"range")
-            quest_reward(story.act(p,bio,b.get("id"),who,op))
+            check(op in ("take","finish","pin","giver","unpin","boss"),"quest")
+            if op=="boss":
+                p["arena"]=bio
+            else:
+                p.pop("arena",None)
+                who=None
+                if op=="finish":
+                    check(not p.get("room") and regions.hub(*regions.cell(p)),"range")
+                    who=min(story.NAMES,key=lambda n:near(p,regions.village(bio)*regions.W+village[n][0],village[n][1]))
+                    check(near(p,regions.village(bio)*regions.W+village[who][0],village[who][1])<=42,"range")
+                quest_reward(story.act(p,bio,b.get("id"),who,op))
         out["journal"]=story.describe(p,bio,village,True)
     elif cmd=="contracts":
         op=b.get("op")
@@ -554,9 +560,10 @@ def run(server, user, b, cfg):
     elif cmd=="switch":
         check(len(p["heroes"])==2 and now >= p["switch"], "cooldown")
         p.update(active=1-p["active"], switch=now+1.5)
+        if p["active"]!=sv.get("owSlot",0):
+            party.swap(sv)
     elif cmd=="reclass":
-        check(b.get("price")==server.PRICE["class"],"price")
-        party.reclass(server,uid,sv,p,b.get("cls"),now)
+        party.reclass(server,uid,sv,p,b.get("cls"),now,b.get("slot",1),b.get("price"))
         out["changed"]=True
     elif cmd in ("train","path","equip"):
         key=b.get({"train":"what","path":"key","equip":"slot"}[cmd])
@@ -668,15 +675,21 @@ def run(server, user, b, cfg):
     hero=p["heroes"][p["active"]]
     bio=regions.biome(regions.cell(p)[0])
     village=regions.settlement(regions.village(bio))["places"]
+    if p.get("arena")!=bio or out.get("victory")==bio:
+        p.pop("arena",None)
     out["track"]=story.describe(p,bio,village)
-    out["awakened"]=[int(k) for k,v in p["story"].items() if story.unlocked(v)]
-    if sv and (cmd in ("enter","create","train","path","equip","reclass","temper") or rewards or out.get("loot") or out.get("place")=="smith"):
+    if "arena" in p and not p.get("room"):
+        lord=next((m for _,m in mobs.values() if m["kind"]=="lord"),None)
+        out["track"]=story.boss_target(bio,lord)
+    out["awakened"]=out["access"]  # cached clients before v458
+    if sv and (cmd in ("enter","create","switch","train","path","equip","reclass","temper") or rewards or out.get("loot") or out.get("place")=="smith"):
         party.store(db,uid,sv,out)
         p["revision"]=sv["owRev"]
     elif cmd=="move" and "rev" in b and b["rev"]!=p.get("revision"):
         party.snapshot(server._save_of(uid),out)
     if cmd in ("enter","reclass"):
-        out["balance"]=server._stars_state(uid)["balance"]
+        stars=server._stars_state(uid)
+        out.update(balance=stars["balance"],mainPrice=0 if stars["class_free"] else server.PRICE["class"])
     transitioned=out.get("place") in ("door","forge","outside","mist")
     if transitioned:
         others,mobs=[],{}
@@ -687,7 +700,7 @@ def run(server, user, b, cfg):
         regions.explore(db,uid,p,MAP,out,refresh)
     if cmd=="atlas":
         out["atlas"]=db.execute("SELECT zone,bits FROM ow_fog WHERE uid=? ORDER BY zone", (uid,)).fetchall()
-    public=dict(x=p["x"],y=p["y"],awake=bio in out["awakened"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
+    public=dict(x=p["x"],y=p["y"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
                 bubble=p["bubble"],until=p["until"],dead=hero["dead"],gear=hero["gear"],second=p["active"],
                 vx=p.get("vx",0),vy=p.get("vy",0),face=p.get("face",1),at=now,attack=p.get("attack_at",0))
     if hero["cls"] in paths.PATHS:

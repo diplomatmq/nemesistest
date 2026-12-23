@@ -210,15 +210,23 @@ def inputs(p,steps,now,home):
     check(isinstance(steps,list) and len(steps)<=32)
     available=min(.55,max(0,now-p["tick"])+p.get("credit",0))
     p["tick"]=max(now,p["tick"])
+    velocity=(0,0)
     for step in steps:
         check(isinstance(step,list) and len(step)==3)
         dx,dy,dt=step
         check(all(type(n) in (float,int) and -1<=n<=1 for n in step) and dt>0)
         dt=min(dt,available)
         if dt:
+            x,y=p["x"],p["y"]
             walk(p,dx,dy,dt,home)
+            # Last accepted segment, including analog input and blocked axes.
+            # The aggregate displacement points the wrong way after a turn.
+            vx,vy=p["x"]-x,p["y"]-y
+            scale=max(SPEED*dt,math.hypot(vx,vy))
+            velocity=(round(vx/scale,3),round(vy/scale,3))
             available-=dt
     p["credit"]=min(.15,available)
+    return velocity
 
 
 def explore(db,uid,p,home,out,refresh):

@@ -1,5 +1,6 @@
 """Shared map. Commands run in one Mini App database transaction under db_lock."""
 import json
+from functools import lru_cache
 import math
 import secrets
 import time
@@ -167,14 +168,25 @@ def donate(db, p, clan, uid, name, idx, season, now):
     return rows
 
 
-def spawn(i, spec):
+@lru_cache(maxsize=2048)
+def spawn_template(i, spec):
     x,y,sprite,kind=spec
     bio=regions.biome(math.floor(x/regions.W))
     # The four starting villages have the same danger and rewards.
     tier=0 if bio<4 and regions.hub(*regions.cell(dict(x=x,y=y))) else bio
     hp=round(MONSTERS[kind][0]*(1.85**tier))
-    return dict(x=x,y=y,sprite=sprite,kind=kind,hp=hp,maximum=hp,id=i,bio=bio,tier=tier,
-                born=secrets.token_hex(12),respawn=0,contributors={})
+    return dict(x=x,y=y,sprite=sprite,kind=kind,hp=hp,maximum=hp,id=i,bio=bio,tier=tier,respawn=0)
+
+
+def spawn(i,spec):
+    return dict(spawn_template(i,tuple(spec)),born=secrets.token_hex(12),contributors={})
+
+
+@lru_cache(maxsize=1024)
+def peer_payload(data):
+    # Keyed on the complete public row, so a change always invalidates it.
+    # Callers copy the top-level keys before compacting their own response.
+    return json.loads(data)
 
 
 def monster_hit(m,p,hero,damage,now):
@@ -191,9 +203,17 @@ def patrol(m, origin, now, people, p, hero):
     # speed it up; threat and attack times are measured on the server.
     x,y=origin[:2]
     lord=m["kind"]=="lord"
-    targets=[a for a in people if (not lord or a.get("awake")) and near(a,x,y)<(240 if lord else 175)]
-    closest=min(targets,key=lambda a:near(m,a["x"],a["y"]),default=None)
-    distance=near(m,closest["x"],closest["y"]) if closest else math.inf
+    radius=240 if lord else 175
+    closest=None
+    best=math.inf
+    for a in people:
+        if (lord and not a.get("awake")) or abs(a["x"]-x)>=radius or abs(a["y"]-y)>=radius:
+            continue
+        if near(a,x,y)<radius:
+            gap=near(m,a["x"],a["y"])
+            if gap<best:
+                best,closest=gap,a
+    distance=best
     dt=min(.45,max(0,now-m.get("stamp",now)))
     if lord:
         casting,power=lords.tick(m,now,p,hero,closest,distance)
@@ -245,9 +265,11 @@ def monsters(db, clan, rows, now, p, others, target=None):
         check(target is None,"range")
         return {}
     specs={}
-    awake=story.awake(p,regions.biome(regions.cell(p)[0]))
-    for i,j in regions.neighbors(*regions.cell(p)):
-        if regions.biome(i)!=regions.biome(regions.cell(p)[0]):
+    cell=regions.cell(p)
+    bio=regions.biome(cell[0])
+    awake=story.awake(p,bio)
+    for i,j in regions.neighbors(*cell):
+        if regions.biome(i)!=bio:
             continue
         base=regions.address(i,j)
         town=regions.hub(i,j)
@@ -256,7 +278,7 @@ def monsters(db, clan, rows, now, p, others, target=None):
             if spec[3]=="lord" and not awake:
                 check(target!=base+n,"ritual")
                 continue
-            if not town or regions.cell(p)!=(i,j):
+            if not town or cell!=(i,j):
                 if abs(spec[0]-p["x"])>850 or abs(spec[1]-p["y"])>620:
                     continue
             if spec[3]=="guardian":
@@ -271,16 +293,27 @@ def monsters(db, clan, rows, now, p, others, target=None):
     # Serialize a gate fight across application workers as well as local threads.
     for slot,(idx,spec) in specs.items():
         if spec[3]=="lord":
-            db.execute("INSERT INTO ow_encounter(slot,state) VALUES(?,?) ON CONFLICT(slot) DO NOTHING",(slot,dump(spawn(idx,spec))))
-            db.execute("UPDATE ow_encounter SET state=state WHERE slot=?",(slot,))
+            # Lock the shared row without rewriting its entire participant list
+            # on every observation. An SQLite insert also takes its write lock.
+            pg=getattr(db,"supports_for_update",False)
+            lock_sql="SELECT slot FROM ow_encounter WHERE slot=? FOR UPDATE"
+            if not pg or not db.execute(lock_sql,(slot,)).fetchone():
+                db.execute("INSERT INTO ow_encounter(slot,state) VALUES(?,?) ON CONFLICT(slot) DO NOTHING",(slot,dump(spawn(idx,spec))))
+                if pg:
+                    db.execute(lock_sql,(slot,)).fetchone()
     if not specs:
         check(target is None,"range")
         return {}
     stored=dict(db.execute("SELECT slot,state FROM ow_encounter WHERE slot IN ("+
                           ",".join("?"*len(specs))+")",tuple(specs)).fetchall())
     hero=p["heroes"][p["active"]]
+    # The peer query has already excluded other biomes.
     players=[a for a in others+[dict(x=p["x"],y=p["y"],mark=p["mark"],dead=hero["dead"],awake=awake)]
-             if not a["dead"] and regions.biome(regions.cell(a)[0])==regions.biome(regions.cell(p)[0]) and not (regions.hub(*regions.cell(a)) and 365<a["x"]%regions.W<610 and 274<a["y"]<375)]
+             if not a["dead"] and not (274<a["y"]<375 and 365<a["x"]%regions.W<610 and regions.hub(*regions.cell(a)))]
+    if players:
+        xs=[a["x"] for a in players]
+        ys=[a["y"] for a in players]
+        left,right,top,bottom=min(xs)-240,max(xs)+240,min(ys)-240,max(ys)+240
     result={}
     for slot,(idx,spec) in specs.items():
         m=json.loads(stored[slot]) if slot in stored else spawn(idx,spec)
@@ -289,10 +322,17 @@ def monsters(db, clan, rows, now, p, others, target=None):
             m.update(bio=regions.biome(math.floor(spec[0]/regions.W)),_dirty=True)
         if "bio" not in m or (m["respawn"] and m["respawn"]<=now):
             m=spawn(idx,spec)
-        if m["hp"]:
+        # A crowd may sample the same chase hundreds of times a second.
+        # Preserve elapsed time for the next step. A due attack or a player's
+        # target is always evaluated, as are individual boss spell receipts.
+        due=m.get("wind") and now>=m["wind"]
+        recently_moved=len(players)>1 and m.get("angry") and 0<=now-m.get("stamp",0)<.025
+        if m["hp"] and (m["kind"]=="lord" or idx==target or due or not recently_moved):
             was_active=m.get("angry") or near(m,*spec[:2])>17
-            patrol(m,spec,now,players,p,hero)
-            if m.get("angry") or was_active or idx==target:
+            frozen=bool(m.get("spell")) and now-m.get("stamp",0)<.1
+            candidates=players if players and left<=spec[0]<=right and top<=spec[1]<=bottom else ()
+            patrol(m,spec,now,candidates,p,hero)
+            if not frozen and (m.get("angry") or was_active or idx==target):
                 m["_dirty"]=True
         result[idx]=(slot,m)
     return result
@@ -328,10 +368,14 @@ def harm(db, wallet, p, name, slot, m, dmg, primary, now, season, cid=None):
             event(db,now,season,regions.LORDS[bio]+" пал · "+destination,
                   "Последний удар — "+name+(" и клан №"+str(cid) if cid else "")+" · Участников "+str(len(people)),
                   "lord:"+m["born"])
+        payouts=[]
         for recipient, participant in people.items():
             material = secrets.randbelow(3 if kind == "mob" else 4)
-            db.execute("INSERT INTO ow_reward(uid,encounter,payload) VALUES(?,?,?)",
-                       (int(recipient), m["born"], dump([participant["index"], xp, material, kind, m.get("bio",0)])))
+            payouts.extend((int(recipient), m["born"], dump([participant["index"], xp, material, kind, m.get("bio",0)])))
+        for n in range(0,len(payouts),300):
+            batch=payouts[n:n+300]
+            db.execute("INSERT INTO ow_reward(uid,encounter,payload) VALUES "+
+                       ",".join(["(?,?,?)"]*(len(batch)//3)),tuple(batch))
         if kind in ("mini", "guardian"):
             detail = " · ".join(v["name"] + " −" + str(v["damage"]) for v in people.values())
             title = "Страж повержен" if kind=="guardian" else "Победа над хранителем"
@@ -354,6 +398,9 @@ def run(server, user, b, cfg):
                "quest":["id","op","steps","destination"], "contracts":["id","op","role"], "temper":[],
                "projects":[], "give":["project"], "use":["place","period","steps"], "leave":[], "say":["text"],
                "atlas":[]}
+    if "steps" in b and cmd in ("move","hit","use","quest"):
+        allowed[cmd].append("stopped")
+        check(type(b.get("stopped",False)) is bool)
     check(cmd in allowed and b.keys() <= set(allowed[cmd]+["cmd","sid","token","seq"]))
     wallet = Wallet(db, cfg, uid, now)
     passport = db.execute("SELECT introduced FROM ow_passport WHERE uid=?", (uid,)).fetchone()
@@ -495,16 +542,20 @@ def run(server, user, b, cfg):
             travel(destination)
     if cmd=="move" or "steps" in b:
         old_x, old_y=p["x"],p["y"]
+        vx=vy=0
         if not hero["dead"]:
             if "steps" in b:
-                regions.inputs(p,b["steps"],now,MAP)
+                vx,vy=regions.inputs(p,b["steps"],now,MAP)
             else:
                 move(p,b.get("x"),b.get("y"),now)
-        dx,dy=p["x"]-old_x,p["y"]-old_y
-        norm=max(.01,math.hypot(dx,dy))
-        p.update(vx=round(dx/norm,3),vy=round(dy/norm,3))
-        if dx:
-            p["face"]=1 if dx>0 else -1
+                dx,dy=p["x"]-old_x,p["y"]-old_y
+                norm=max(.01,math.hypot(dx,dy))
+                vx,vy=round(dx/norm,3),round(dy/norm,3)
+        if vx:
+            p["face"]=1 if vx>0 else -1
+        if b.get("stopped"):
+            vx=vy=0
+        p.update(vx=vx,vy=vy)
     bio=regions.biome(regions.cell(p)[0])
     village=regions.settlement(regions.village(bio))["places"]
     def record(event,site=None,area=None):
@@ -519,8 +570,9 @@ def run(server, user, b, cfg):
     def quest_reward(xp):
         if xp:
             reward(p,sv,p["active"],xp,2,out)
-    nearby=[] if p.get("room") else map(json.loads,regions.peers(db,uid,p,now))
-    others=[a for a in nearby if regions.biome(regions.cell(a)[0])==regions.biome(regions.cell(p)[0])]
+    nearby=[] if p.get("room") else map(peer_payload,regions.peers(db,uid,p,now))
+    viewport_bio=regions.biome(regions.cell(p)[0])
+    others=[a.copy() for a in nearby if regions.biome(regions.cell(a)[0])==viewport_bio]
     mobs=monsters(db,clan,rows,now,p,others,b.get("mob") if cmd=="hit" else None)
     def hit(m,dmg,primary):
         return harm(db,wallet,p,name,mobs[m["id"]][0],m,dmg,primary,now,season,cid)
@@ -664,10 +716,13 @@ def run(server, user, b, cfg):
                 reward(p,sv,p["active"],0,4 if kind=="vault" else int(i==5),out,drop=dict(slot="weapon",level=hero["level"],rarity=3 if kind=="vault" else 1))
     elif cmd=="leave":
         p["token"] = ""
+    changed=[]
     for slot,m in mobs.values():
         if m.pop("_dirty",False) or m.get("slow",0)>now:
-            db.execute("""INSERT INTO ow_encounter(slot,state) VALUES(?,?)
-                ON CONFLICT(slot) DO UPDATE SET state=excluded.state""",(slot,dump(m)))
+            changed.extend((slot,dump(m)))
+    if changed:
+        db.execute("INSERT INTO ow_encounter(slot,state) VALUES "+",".join(["(?,?)"]*(len(changed)//2))+
+                   " ON CONFLICT(slot) DO UPDATE SET state=excluded.state",tuple(changed))
     if cmd in ("projects","give","enter"):
         out["projects"] = [dict(total=r["total"], done=r["done"], members=list(r["members"].values()),
                                 mine=r["members"].get(str(uid),{}).get("n",0)) for r in rows]
@@ -725,9 +780,11 @@ def run(server, user, b, cfg):
         regions.explore(db,uid,p,MAP,out,refresh)
     if cmd=="atlas":
         out["atlas"]=db.execute("SELECT zone,bits FROM ow_fog WHERE uid=? ORDER BY zone", (uid,)).fetchall()
+    if hero["dead"] or forced or now-p["tick"]>.55:
+        p.update(vx=0,vy=0)
     public=dict(x=p["x"],y=p["y"],awake=bio in out["awakened"],cls=hero["cls"],name=server.CLS_RU[hero["cls"]]+" · "+p["mark"][:5],mark=p["mark"],
                 bubble=p["bubble"],until=p["until"],dead=hero["dead"],gear=hero["gear"],second=p["active"],
-                vx=p.get("vx",0),vy=p.get("vy",0),face=p.get("face",1),at=now,attack=p.get("attack_at",0))
+                vx=p.get("vx",0),vy=p.get("vy",0),face=p.get("face",1),at=min(now,p["tick"]),attack=p.get("attack_at",0))
     if hero["cls"] in paths.PATHS:
         public["outfit"]=paths.outfit(hero)
     if p.get("attack_at",0)>now-.6:
@@ -736,16 +793,17 @@ def run(server, user, b, cfg):
              for e in p.get("effects",[]) if e["type"]!="dot"]
     if visible:
         public["effects"]=visible
+    public_json=dump(public)
     if cmd=="leave" or p.get("room"):
         db.execute("DELETE FROM ow_presence WHERE uid=?",(uid,))
     else:
         db.execute("""INSERT INTO ow_presence(uid,bx,bycell,x,y,expires,data) VALUES(?,?,?,?,?,?,?)
             ON CONFLICT(uid) DO UPDATE SET bx=excluded.bx,bycell=excluded.bycell,x=excluded.x,y=excluded.y,
             expires=excluded.expires,data=excluded.data""",
-            (uid,math.floor(p["x"]/512),math.floor(p["y"]/512),p["x"],p["y"],now+4,dump(public)))
+            (uid,math.floor(p["x"]/512),math.floor(p["y"]/512),p["x"],p["y"],now+4,public_json))
     db.execute("""INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)
                ON CONFLICT(uid) DO UPDATE SET state=excluded.state,public_view=excluded.public_view,
-               online_until=excluded.online_until""", (uid,dump(p),dump(public),now+6 if cmd!="leave" else 0))
+               online_until=excluded.online_until""", (uid,dump(p),public_json,now+6 if cmd!="leave" else 0))
     out["others"]=others
     if cmd=="move" and "steps" in b:
         # Idle players have no need to resend empty chat or animation data.

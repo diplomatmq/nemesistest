@@ -922,6 +922,78 @@ class Integration(unittest.TestCase):
             c.run("leave")
             self.assertFalse(b.run("move",x=0,y=0)["others"])
 
+    def test_motion_idle_turn_and_analog(self):
+        source, viewer = self.c, Client(802)
+        stamp = time.time()
+        with patch("time.time",return_value=stamp):
+            source.run("enter")
+            viewer.run("enter")
+        with patch("time.time",return_value=stamp+.3):
+            source.run("move",steps=[[1,0,.2],[0,-.4,.1]])
+            a=viewer.run("move",steps=[])["others"][0]
+            self.assertEqual((a["x"],a["y"],a["vx"],a["vy"]),(498,345.4,0,-.4))
+        with patch("time.time",return_value=stamp+.4):
+            source.run("say",text="Привет")
+            a=viewer.run("move",steps=[])["others"][0]
+            self.assertEqual(a["at"],stamp+.3)
+            self.assertFalse(source.run("move",steps=[],stopped="1")["ok"])
+            source.run("move",steps=[[-1,0,.1]],stopped=True)
+            a=viewer.run("move",steps=[])["others"][0]
+            self.assertEqual((a["x"],a["face"]),(489,-1))
+            self.assertNotIn("vx",a)
+            self.assertNotIn("vy",a)
+
+    def test_motion_stream_authority_and_session(self):
+        from http.client import HTTPConnection
+        import threading
+        from pooled_http import PooledHTTPServer
+        client=self.c
+        other=Client(802)
+        client.run("enter")
+        other.run("enter")
+        with PooledHTTPServer(("127.0.0.1",0),s.Handler) as http:
+            worker=threading.Thread(target=http.serve_forever,daemon=True)
+            worker.start()
+            try:
+                # The user's existing signed request and current session are
+                # required, even if another player shares a valid world token.
+                def watch(sid,token):
+                    conn=HTTPConnection(*http.server_address,timeout=3)
+                    self.addCleanup(conn.close)
+                    conn.request("POST","/api/world/motion",json.dumps(dict(sid=sid,token=token)))
+                    res=conn.getresponse()
+                    self.addCleanup(res.close)
+                    return res
+                with patch.object(s.Handler,"signed",return_value=(client.user,{})):
+                    self.assertEqual(watch("stale_session",client.token).status,403)
+                    self.assertEqual(watch(client.sid,other.token).status,403)
+                    stream=watch(client.sid,client.token)
+                    self.assertEqual(stream.status,200)
+                    self.assertEqual(stream.readline(),b"data:[]\n")
+                    stream.readline()
+                    http.motion.publish(client.uid,"move",client.run("move",steps=[]))
+                    result=other.run("move",steps=[])
+                    http.motion.publish(other.uid,"move",result)
+                    packet=json.loads(stream.readline()[5:])
+                    self.assertEqual(len(packet),1)
+                    self.assertEqual(set(packet[0]),{"mark","x","y","at","vx","vy","face"})
+                    self.assertEqual(packet[0]["mark"],result["party"]["mark"])
+                    stream.readline()
+                    http.motion.publish(client.uid,"enter",client.run("enter"))
+                    self.assertEqual(stream.readline(),b"")
+            finally:
+                http.shutdown()
+                worker.join()
+
+    def test_motion_does_not_cross_visibility_limits(self):
+        from world_live import MotionRelay
+        v=dict(x=480,y=349,bio=0)
+        self.assertTrue(MotionRelay._near(v,dict(x=481,y=350)))
+        self.assertFalse(MotionRelay._near(v,dict(x=1201,y=350)))
+        self.assertFalse(MotionRelay._near(v,dict(x=480,y=850)))
+        boundary=64*ow.regions.W
+        self.assertFalse(MotionRelay._near(dict(v,x=boundary-1),dict(x=boundary,y=349)))
+
     def test_nearby_players_selected_before_limit(self):
         c=self.c
         c.run("enter")

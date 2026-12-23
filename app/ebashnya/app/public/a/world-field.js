@@ -3,36 +3,36 @@
 window.worldField = (art,start) => {
   const pos={x:start.x,y:start.y},render={...pos},delta={x:0,y:0};
   const cache=new Map(),fog=new Map(),tracks=new Map();
-  let veil=0,zones=new Map(),pending=[],lastFrame=0,map,places=[],motion=0;
+  let veil=0,zones=new Map(),pending=[],lastFrame=0,map,places=[],pendingTime=0;
   const key=(i,j)=>i+','+j;
   const area=(x,y)=>zones.get(key(Math.floor(x/map.width),Math.floor(y/map.height)));
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
-  function step([dx,dy,seconds]){
+  function step([dx,dy,seconds],cursor=pos){
     const speed=map.speed, count=Math.max(1,Math.ceil(seconds*speed/5));
     const stride=seconds*speed/Math.max(1,Math.hypot(dx,dy))/count;
     for(let n=0;n<count;n++){
       for(const axis of ['x','y']){
         const size=axis==='x'?map.width:map.height,d=axis==='x'?dx:dy;
         if(!d)continue;
-        const old=pos[axis];
-        pos[axis]=clamp(old+d*stride,-map.edge*size+9,(map.edge+1)*size-9);
-        const z=area(pos.x,pos.y);
-        if(!z){pos[axis]=old;continue;}
-        const x=pos.x-z.i*map.width,y=pos.y-z.j*map.height;
-        if(z.blocks.some(([a,b,w,h])=>x>a-6&&x<a+w+6&&y>b-5&&y<b+h+5))pos[axis]=old;
+        const old=cursor[axis];
+        cursor[axis]=clamp(old+d*stride,-map.edge*size+9,(map.edge+1)*size-9);
+        const z=area(cursor.x,cursor.y);
+        if(!z){cursor[axis]=old;continue;}
+        const x=cursor.x-z.i*map.width,y=cursor.y-z.j*map.height;
+        if(z.blocks.some(([a,b,w,h])=>x>a-6&&x<a+w+6&&y>b-5&&y<b+h+5))cursor[axis]=old;
       }
     }
   }
   function frame(t,dx,dy){
     const dt=lastFrame?clamp((t-lastFrame)/1000,0,.075):0;
     lastFrame=t;
-    if((dx||dy)&&dt&&pending.length<32&&motion<.5){
-      const seconds=Math.min(.5-motion,dt);
+    if((dx||dy)&&dt&&pending.length<32&&pendingTime<.5){
+      const seconds=Math.min(.5-pendingTime,dt);
       step([dx,dy,seconds]);
       const prev=pending.at(-1);
       if(prev&&prev[0]===dx&&prev[1]===dy)prev[2]+=seconds;
       else pending.push([dx,dy,seconds]);
-      motion+=seconds;
+      pendingTime+=seconds;
     }
     const ease=Math.exp(-dt*17);
     for(const a of ['x','y']){
@@ -43,15 +43,51 @@ window.worldField = (art,start) => {
   }
   function take(){
     const steps=pending;
-    pending=[];motion=0;
+    pending=[];pendingTime=0;
     return steps;
   }
   function restore(steps){
     // A refused action rolls back its attached movement on the server as well.
     pending=steps.concat(pending).slice(-32);
-    motion=pending.reduce((sum,s)=>sum+s[2],0);
+    pendingTime=pending.reduce((sum,s)=>sum+s[2],0);
   }
-  function accept(r){
+  function applyMob(m,update){
+    m.x=update.x;m.y=update.y;m.hp=update.hp;m.respawn=update.respawn;
+    m.angry=update.angry;m.wind=update.wind;m.last=update.last;
+  }
+  function mobStep(obj,m,at,received){
+    if(at<=obj.updated)return;
+    const elapsed=at-obj.updated,dx=m.x-obj.sx,dy=m.y-obj.sy;
+    const chase=m.hp&&m.angry&&!m.spell&&!m.wind&&!(m.stun>at)&&elapsed>0&&elapsed<.5;
+    const length=chase?Math.max(map.speed*elapsed,Math.hypot(dx,dy)):1;
+    Object.assign(obj,{updated:at,sx:m.x,sy:m.y,received,goal:{x:m.x,y:m.y},ahead:0,
+      vx:chase?dx/length:0,vy:chase?dy/length:0});
+  }
+  function motion(a,now=a.at,received=performance.now()){
+    const obj=tracks.get(a.mark??a.mob);
+    if(!obj)return;
+    if(a.mob!=null){
+      if(a.at<=obj.updated)return;
+      obj.event=a;
+      applyMob(obj.entity,a);
+      mobStep(obj,obj.entity,a.at,received);
+      return;
+    }
+    if(a.attack&&a.cast&&a.attack>(obj.attack||0)){
+      obj.attack=a.attack;obj.cast=a.cast;
+      obj.swing=received-1000*Math.max(0,now-a.attack);
+      obj.face=a.face;
+    }
+    if(a.at<obj.at)return;
+    const vx=a.dead?0:a.vx||0,vy=a.dead?0:a.vy||0;
+    // A snapshot can arrive later than a live update. Neither a duplicate
+    // nor a cast may extend the prediction window for the same movement.
+    if(obj.at===a.at&&obj.vx===vx&&obj.vy===vy&&obj.sx===a.x&&obj.sy===a.y)return;
+    if(Math.hypot(a.x-obj.x,a.y-obj.y)>85||a.dead){obj.x=a.x;obj.y=a.y;}
+    Object.assign(obj,{at:a.at,sx:a.x,sy:a.y,vx,vy,face:a.face,received,
+      age:Math.max(0,now-a.at),goal:{x:a.x,y:a.y},ahead:0});
+  }
+  function accept(r,ahead){
     if(r.map){
       if(map&&(r.map.bio!==map.bio||!!r.map.zones[0].interior!==!!map.zones[0].interior)&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
         veil=performance.now()+820;
@@ -68,28 +104,66 @@ window.worldField = (art,start) => {
     const hero=r.party.heroes[r.party.active];
     if(r.place&&["door","forge","outside","mist"].includes(r.place)||hero.dead||Math.hypot(pos.x-r.party.x,pos.y-r.party.y)>95)take();
     pos.x=r.party.x;pos.y=r.party.y;
+    if(ahead&&!hero.dead)for(const command of ahead)step(command);
     for(const command of pending)step(command);
     for(const a of ['x','y']){
       const off=render[a]-pos[a];
       delta[a]=Math.abs(off)<50?off:0;
     }
-    const active=new Set();
+    const active=new Set(),received=performance.now();
     function track(id,a){
       active.add(id);
       const old=tracks.get(id);
       const obj=old||{x:a.x,y:a.y};
-      if(Math.hypot(a.x-obj.x,a.y-obj.y)>85||a.dead){obj.x=a.x;obj.y=a.y;}
       tracks.set(id,obj);
+      if(a.mark)motion(a,r.now,received);
+      else{
+        // A delayed full response still owns personal flags (paid, mine).
+        // A newer impact owns shared health and coordinates.
+        obj.entity=a;
+        if(obj.event?.at>r.now)applyMob(a,obj.event);
+        else{mobStep(obj,a,r.now,received);obj.event=null;}
+        if(Math.hypot(a.x-obj.x,a.y-obj.y)>85){obj.x=a.x;obj.y=a.y;}
+      }
     }
     r.others.forEach(a=>track(a.mark,a));
     r.mobs.forEach(a=>track(a.id,a));
     for(const k of tracks.keys())if(!active.has(k))tracks.delete(k);
   }
-  function sample(a,dt,now){
+  function sample(a,dt){
     const v=tracks.get(a.mark??a.id);
-    const age=a.at?clamp(now-a.at,0,.19):0,blend=1-Math.exp(-dt*14);
-    v.x+=(a.x+(a.vx||0)*age*map.speed-v.x)*blend;
-    v.y+=(a.y+(a.vy||0)*age*map.speed-v.y)*blend;
+    if(a.mark){
+      // Advance with the last accepted velocity on the local frame clock.
+      // Taper after a missed update, then return to the last confirmed point.
+      const age=v.age+Math.max(0,lastFrame-v.received)/1000;
+      const tail=clamp(age-.26,0,.20);
+      const ahead=Math.min(age,.26)+tail*(1-tail/.4);
+      const prevX=v.goal.x,prevY=v.goal.y;
+      if((v.vx||v.vy)&&ahead>v.ahead){
+        step([v.vx,v.vy,ahead-v.ahead],v.goal);
+        v.ahead=ahead;
+      }
+      v.running=!!(v.vx||v.vy)&&age<.46;
+      const stale=age>.55,blend=1-Math.exp(-dt*(v.running?10:stale?7:23));
+      // Carry a frame's stride directly and smooth only the residual error.
+      const dx=v.goal.x-prevX,dy=v.goal.y-prevY;
+      const weight=v.running?Math.min(1,dt*map.speed/Math.max(.001,Math.hypot(dx,dy))):0;
+      v.x+=dx*weight;
+      v.y+=dy*weight;
+      v.x+=((stale?v.sx:v.goal.x)-v.x)*blend;
+      v.y+=((stale?v.sy:v.goal.y)-v.y)*blend;
+      return v;
+    }
+    // A chase uses a short lead only. Freeze it on wind-up, stun or death.
+    const age=Math.max(0,lastFrame-v.received)/1000;
+    const ahead=Math.min(.115,age);
+    if((v.vx||v.vy)&&ahead>v.ahead){
+      step([v.vx,v.vy,ahead-v.ahead],v.goal);
+      v.ahead=ahead;
+    }
+    const blend=1-Math.exp(-dt*(a.angry?20:14));
+    v.x+=((age>.32?a.x:v.goal.x)-v.x)*blend;
+    v.y+=((age>.32?a.y:v.goal.y)-v.y)*blend;
     return v;
   }
   function terrain(z){
@@ -250,7 +324,7 @@ window.worldField = (art,start) => {
     g.fillStyle='#fff';g.fillRect(179,134,3,3);
     g.restore();
   }
-  return {frame,take,restore,accept,sample,draw,chart,render,reveal,
+  return {frame,take,restore,accept,motion,sample,draw,chart,render,reveal,
     get water(){
       const z=area(pos.x,pos.y);
       if(!z||z.interior)return 0;

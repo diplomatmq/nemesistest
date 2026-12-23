@@ -1063,11 +1063,11 @@ body{-webkit-font-smoothing:none;-moz-osx-font-smoothing:grayscale;font-smooth:n
 <!-- ================= GAME LOGIC (no DOM) ================= -->
 <link rel="stylesheet" href="world.css?v=459">
 <link rel="preload" href="a/creators.png?v=453" as="image">
-<script src="a/world-art.js?v=459"></script>
-<script src="a/world-field.js?v=459"></script>
+<script src="a/world-art.js?v=460"></script>
+<script src="a/world-field.js?v=460"></script>
 <script src="a/world-entrance.js?v=459"></script>
 <script src="a/world-lords.js?v=459"></script>
-<script src="world.js?v=459"></script>
+<script src="world.js?v=460"></script>
 <script id="logic">
 const Logic = (() => {
   'use strict';
@@ -3574,6 +3574,8 @@ window.EmberFS=(()=>{
   /* v216: a skip carries a one-time key, so a retry after a lost answer is never charged twice; no answer in 15 s counts as none */
   N.stuck=o=>{if(!tg)return;try{fetch(API+'/ev',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Init-Data':tg.initData},body:JSON.stringify({ev:[],stuck:o})}).catch(()=>{});}catch(e){}};   // v443
   N.wheelSpin=()=>Promise.race([call('/wheel/spin',{}),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);   // v439
+  N.motion=(token,signal)=>fetch(API+'/world/motion',{method:'POST',signal,
+    headers:{'Content-Type':'application/json','X-Init-Data':tg?.initData||''},body:JSON.stringify({token,sid:N.sid})});
   N.world=b=>{const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),7000);
     return fetch(API+'/world',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','X-Init-Data':tg?.initData||''},body:JSON.stringify({...b,sid:N.sid})})
       .then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).finally(()=>clearTimeout(timeout));};
@@ -9009,7 +9011,7 @@ function musicAtLaunch(){musicPrefs();if(!S||S.musicOn===false)return;Music.on=t
   try{Object.assign(Music.last,JSON.parse(localStorage.getItem('ember.musicLast')||'{}'));}catch(e){}
   try{if(!Music.started)Music.start();Music.set('title');}catch(e){}}
 let musicTick=0;
-const APP_VER='459';
+const APP_VER='460';
 /* one bad frame must never freeze the game: the error is shown once and the loop goes on */
 let errShown='';
 let lastErr='',lastErrAt=0;
@@ -14018,7 +14020,7 @@ $('btnGear').addEventListener('click',()=>{SFX.init();SFX.play('click');gearModa
 function notifyOnboard(){
   if(!window.EmberNet||!EmberNet.tg||!S)return;const W=window.Telegram&&window.Telegram.WebApp,u=(W&&W.initDataUnsafe||{}).user||{};
   if(S.notify==null&&u.allows_write_to_pm){S.notify=1;persist();return;}
-  if(S.notify==null&&!S.notifyAsked&&S.cls&&S.maxCleared>=3){if(!$('modal').hidden||fight||duel||titleOn||raidInvite||duelInvite){setTimeout(notifyOnboard,4000);return;}S.notifyAsked=1;persist();
+  if(S.notify==null&&!S.notifyAsked&&S.cls&&S.maxCleared>=3){if(!$('modal').hidden||fight||duel||titleOn||raidInvite||duelInvite||window.WorldUI?.pending||window.WorldUI?.active){setTimeout(notifyOnboard,4000);return;}S.notifyAsked=1;persist();
     openModal(`<div class="sheet px"><div class="rw-title">Напоминания</div><p class="note">Бот напишет в Telegram, когда герой отдохнёт, а тебя давно не было. Не чаще пары раз в день.</p>
       <div class="row"><button class="btn" data-act="close">Не надо</button><button class="btn ember" data-act="notify-yes" data-focus>Включить</button></div></div>`);}}
 function welcome(){if(!window.EmberNet||!EmberNet.tg)return;setTimeout(notifyOnboard,2500);EmberNet.hello().then(r=>{if(r&&r.partner_joined){if(r.partner_gift)partnerGift(r.partner_joined,r.partner_gift);else toast('Ты в игре от партнёра: '+esc(r.partner_joined),UI.check);partnerRefresh();}if(r&&r.welcome){mats().core+=r.welcome.cores||0;
@@ -14507,19 +14509,31 @@ function worldSheet(cls,kit){
   const sheet=worldSheets.get(cls),index=Number.isInteger(kit)&&kit>=1&&kit<=6?kit:0;
   return {image:index?sheet.gear:sheet.image,offset:index?(index-1)*2*MBFH:0,key:cls+':'+index};
 }
+// When someone enters the viewport build only the requested poses. Each
+// finish() also allocates a flip and two masks, so eager rows stall a frame.
+function poseRow(count,make){
+  if(!window.WorldUI?.active)return Array.from({length:count},(_,i)=>make(i));
+  const row=new Array(count);
+  for(let i=0;i<count;i++)Object.defineProperty(row,i,{enumerable:true,configurable:true,get(){
+    const value=make(i);
+    Object.defineProperty(row,i,{value,writable:true,configurable:true,enumerable:true});
+    return value;
+  }});
+  return row;
+}
 function worldFrames(cls,kit){
   const {image,offset,key}=worldSheet(cls,kit);
   if(worldFrameCache.has(key))return worldFrameCache.get(key);
   const F={idle:{},run:{},atk:{}};
   for(const fv of [1,-1]){
-    const cells=Array.from({length:16},(_,i)=>{
+    const cell=i=>{
       const c=mk(MBFW,MBFH);
       ctx2(c).drawImage(image,i*MBFW,offset+(fv===1?0:MBFH),MBFW,MBFH,0,0,MBFW,MBFH);
       const frame=finish(c);
       frame.leftHanded=cls==='paladin'||cls==='berserker';
       return frame;
-    });
-    F.idle[fv]=cells.slice(0,4);F.run[fv]=cells.slice(4,10);F.atk[fv]=cells.slice(10);
+    };
+    F.idle[fv]=poseRow(4,cell);F.run[fv]=poseRow(6,i=>cell(i+4));F.atk[fv]=poseRow(6,i=>cell(i+10));
   }
   const fallen=mk(34,30);
   ctx2(fallen).drawImage(F.idle[-1][0].c,16,25,34,30,0,0,34,30);
@@ -14548,10 +14562,11 @@ function mbFrames0(cls,kit,path){
     try{const fake={face:1,fv,state,anim,dur:1,style,kind,aim:fv>0?0.55:-0.55,alt:0,hitT:0};const ps=poseFor(fake,t);
       drawRig(MBFX,MBFY,1,ps,{t,look,linkHands:true,front:fv>0,rig,kind,vx:state==='run'?0.8:0,vy:0});}catch(e){}finally{g=g0;curLook=lk0;}return finish(c);};
   const F={idle:{},run:{},atk:{}},RUNP=2*Math.PI/13;
+  const pose=window.WorldUI?.active?(...args)=>mbAs(cls,()=>one(...args),kit,path):one;
   for(const fv of [1,-1]){
-    F.idle[fv]=[0,1,2,3].map(i=>one('idle',fv,0,i*0.3));
-    F.run[fv]=[0,1,2,3,4,5].map(i=>one('run',fv,0,i/6*RUNP));
-    F.atk[fv]=[0,1,2,3,4,5].map(i=>one('attack',fv,(i+0.5)/6,0));}
+    F.idle[fv]=poseRow(4,i=>pose('idle',fv,0,i*0.3));
+    F.run[fv]=poseRow(6,i=>pose('run',fv,0,i/6*RUNP));
+    F.atk[fv]=poseRow(6,i=>pose('attack',fv,(i+0.5)/6,0));}
   {const c=mk(34,30),g0=g,lk0=curLook;g=ctx2(c);curLook=look;try{const ps=poseFor({face:1,fv:-1,state:'idle',hitT:0,kind},0);ps.by=0;
     drawRig(16,28,1,ps,{t:0,look,linkHands:true,front:false,rig,kind});}catch(e){}finally{g=g0;curLook=lk0;}F.lying=rotate90(finish(c));}
   return F;

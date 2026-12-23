@@ -2,6 +2,7 @@
   'use strict';
   const id=s=>document.getElementById(s), ui=window.WorldUI={active:false};
   const atlas=new Image();
+  const nameplates=new Map();
   atlas.src='a/creators.png?v=453';
   const creators={
     elder:{row:0,name:'Ивар',job:'Хранитель света',line:'Я поставил первую линзу на вершину Башни. Теперь каждый новый этаж уносит её выше.'},
@@ -43,7 +44,8 @@
       else g.drawImage(atlas,16*c.dataset.icon,96,16,16,0,0,16,16);
     }
   }
-  atlas.onload=paintPanel;
+  atlas.onload=()=>{nameplates.clear();paintPanel();};
+  document.fonts?.addEventListener('loadingdone',()=>nameplates.clear());
   const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
   const msg={ritual:'Сначала выполни сюжетные задания в меню «Девять земель»',clan:'Вступи в клан, чтобы брать контракты',role:'Участник уже записан или роль занята',inside:'Сначала выйди из дома',maxed:'Это оружие уже достигло предела',quest:'Проверь задание и вернись к нужному Создателю',roster:'Герой в Башне изменился. Дождись синхронизации и повтори вход.',gate:'Проход закрыт. Победи хранителя',balance:'Не хватает звёзд на балансе',cls_lock:'Смена классов временно закрыта',totem:'Сначала поставь тотем',price:'Цена изменилась. Войди снова',class:'Класс недоступен',path:'Путь недоступен этому герою',previous:'Изучи предыдущий талант',level:'Нужен более высокий уровень',points:'Нет свободных очков или ранг уже максимальный',village:'Вернись в деревню, чтобы сменить путь',combat:'Заверши бой и дождись окончания эффектов',unequipped:'Сначала добудь и надень предмет за этого героя',restricted:'Аккаунт ограничен античитом',energy:'Не хватает энергии',locked:'Пройди 50-й этаж',dead:'Герой возвращается в деревню',range:'Подойди ближе',empty:'Тайник уже открыт',materials:'Не хватает материалов',gold:'Не хватает золота или достигнут предел',session:'Сессия изменена. Войди снова',save:'Нужно сохранение героя Башни',project:'Заверши исследование клана',cooldown:'Восстановление ещё идёт',replay:'Команда уже учтена',stars:'Недостаточно звёзд',gone:'Цель повержена',refresh:'Обнови данные перед покупкой'};
   const basics={katana:'Катана',sword:'Меч',rapier:'Укол',bow:'Стрела',gun:'Выстрел',axe:'Топор',hammer:'Молот',
@@ -81,6 +83,7 @@
   let art,root,scene,q,letters,shade,paper,land,game,party,power,powerTime=0,stamp=0,seq=0;
   let queue=Promise.resolve(),generation=0,drawId=0,timer=0,noticeTimer,announced=false,entering=false;
   let offline=false,lastSend=0,sending=false,attackBusy=false,hitTime=0;
+  let sentX=0,sentY=0,nextPoll=0,lastHitReply=0;
   const kit=(h,second)=>Number.isInteger(h.outfit)?h.outfit:!second?'steel':!h.gear[0]?(h.gear[1]?'tunic':'bare'):!h.gear[1]?'blade':
     h.gear[1]>=7?'guardian':h.gear[1]>=3?'steel':'leather';
   let stick=null, keys={},dx=0,dy=0,held=false,camX=0,camY=0,zoom=2,actor={},swing=0,hurt=0,flash=0,face=1,aim=null;
@@ -121,9 +124,12 @@
     if(!power)return;
     const {v,next,full}=balance(),c=power.cost,r=art.next();
     for(const el of [id('owGauge'),id('owPower')]){
-      el.hidden=false;el.style.setProperty('--pc',100*v/power.maximum+'%');
+      if(el.hidden)el.hidden=false;
+      const percent=100*v/power.maximum+'%';
+      if(el.style.getPropertyValue('--pc')!==percent)el.style.setProperty('--pc',percent);
       const tower=el.id==='owPower'&&power.phase==='full'?' · бой '+(r%50===0?c.boss:r%10===0?c.elite:c.floor):'';
-      el.textContent=v+'/'+power.maximum+' +'+power.reserve+tower;
+      const text=v+'/'+power.maximum+' +'+power.reserve+tower;
+      if(el.textContent!==text)el.textContent=text;
     }
     if(id('owClock'))id('owClock').textContent=full?'Следующая через '+next+' с · полная через '+money(full):'Шкала заполнена';
   }
@@ -173,13 +179,16 @@
     await account(cmd,{...params,key,version:power.version});
     button.disabled=false;
   }
-  function apply(r) {
+  function apply(r,ahead) {
     if(!land){
       game={};land=worldField(art,r.party);actor=land.render;
+      sentX=sentY=nextPoll=lastHitReply=0;
       swing=hitTime=hurt=flash=0;face=1;aim=null;sending=attackBusy=false;
     }
     if(r.sync){ui.reserve=r.sync.owReserve;art.syncTower(r.sync);}
-    land.accept(r);
+    land.accept(r,ahead);
+    if(r.others.length&&!r.party.room)watch(r.party.token);
+    else unwatch();
     const changed=!party||party.active!==r.party.active||hero().cls!==r.party.heroes[r.party.active].cls;
     const refresh=changed||!!r.sync||hero().level!==r.party.heroes[r.party.active].level;
     if(changed){
@@ -202,28 +211,52 @@
   const atSeal=()=>game.sealed&&distance(game.sealed)<=126;
   function updateInteraction(){
     const spot=closest(),use=id('owUse');
-    use.hidden=!atSeal()&&distance(spot)>42;
+    const hide=!atSeal()&&distance(spot)>42;
+    if(use.hidden!==hide)use.hidden=hide;
     const guide=id('owGuide'),edge=land.border;
     const tip=edge===null?trackText(game.track):game.biomes[edge]?'Туман · нужен '+game.lords[(edge+8)%9]:'Край земель';
-    guide.dataset.do=edge===null&&game.track?.state!=='boss'?'journal':'travel';
+    const action=edge===null&&game.track?.state!=='boss'?'journal':'travel';
+    if(guide.dataset.do!==action)guide.dataset.do=action;
     if(guide.textContent!==tip)guide.textContent=tip;
     if(use.hidden)return;
     const prompt=atSeal()?'Задания хранителя':(EmberFS.desktop()?keyLabel(bindings.use)+' · ':'')+(creators[spot.name]?'Поговорить · ':'')+spot.label+(spot.name==='gate'&&power?' · ⚡'+power.cost.expedition:'');
     if(use.textContent!==prompt)use.textContent=prompt;
   }
+  const axis=(stick,plus,minus)=>Math.max(-1,Math.min(1,stick+(keys[plus]?1:0)-(keys[minus]?1:0)));
+  const inputX=()=>axis(dx,'right','left'),inputY=()=>axis(dy,'down','up');
+  // Only an empty poll may overlap one input. All mutations retain their
+  // sequence order, including responses which carry rewards or a new map.
+  let idlePoll=null;
+  function dispatch(cmd,params){
+    const body={cmd,...params,token:party.token,seq:++seq};
+    nextPoll=Math.max(nextPoll,performance.now()-300)+135;
+    if(cmd==='move'||((cmd==='hit'||cmd==='use'||cmd==='quest')&&land.moving)){
+      body.steps=land.take();
+      sentX=body.steps.length?inputX():0;sentY=body.steps.length?inputY():0;
+      if(body.steps.length&&!sentX&&!sentY)body.stopped=true;
+      if(cmd==='move'){body.zone=land.zone;body.rev=art.revision();body.inside=!!party.room;}
+    }
+    return {body,reply:EmberNet.world(body).catch(()=>null)};
+  }
   function send(cmd,params={}){
     const tag=generation;
-    queue=queue.then(async()=>{
-      if(!ui.active||tag!==generation||(offline&&cmd!=="move"))return;
-      const body={cmd,...params,token:party.token,seq:++seq};
-      if(cmd==='move'||((cmd==='hit'||cmd==='use'||cmd==='quest')&&land.moving)){
-        body.steps=land.take();
-        if(cmd==='move'){body.zone=land.zone;body.rev=art.revision();body.inside=!!party.room;}
-      }
+    const idle=idlePoll;
+    idlePoll=null;
+    const early=idle&&!offline&&(cmd==='hit'||cmd==='move'&&land.moving)?dispatch(cmd,params):null;
+    if(early)idle.follow=early;
+    const job=queue.then(async()=>{
+      if(!ui.active||tag!==generation||(!early&&offline&&cmd!=="move"))return;
+      const request=early||dispatch(cmd,params),{body}=request;
+      if(cmd==='move'&&!body.steps.length&&queue===job)idlePoll=request;
       try{
-        const r=await EmberNet.world(body);
+        const r=await request.reply;
         if(tag!==generation)return;
+        if(!r){
+          if(request.follow)return;
+          throw Error('world offline');
+        }
         if(!r.ok){
+          if(request.follow&&r.reason==='replay')return;
           if(r.reason==='session'||r.reason==='restricted'){leave();art.notify(msg[r.reason]);return;}
           if(cmd!=='move'&&body.steps)land.restore(body.steps);
           if(r.reason==='energy'){held=false;ui.shop();}
@@ -231,10 +264,12 @@
           return;
         }
         if(offline){offline=false;note('Связь восстановлена');}
-        apply(r);if(r.interrupted){close();return;}return r;
+        apply(r,request.follow?.body.steps);if(r.interrupted){close();return;}return r;
       }catch{if(tag!==generation)return;offline=true;stop();note('Связь прервалась · подключаемся');}
+      finally{if(idlePoll===request)idlePoll=null;}
     });
-    return queue;
+    queue=job;
+    return job;
   }
   function fullscreen(){EmberFS.set(!EmberFS.active(),note);}
   function retry(message){
@@ -293,24 +328,68 @@
     return true;
   };
   function leave(){
+    idlePoll=null;
+    unwatch();retryMotion=0;
+    nameplates.clear();
     if(ui.active&&party)EmberNet.world({cmd:'leave',token:party.token,seq:++seq}).catch(()=>{});
     stop();generation++;ui.active=false;party=game=land=null;
     clearTimeout(timer);cancelAnimationFrame(drawId);close();id('owStage').hidden=true;
     EmberFS.leaveWorld();art.nav();ui.sync();
+  }
+  // Read only approved peer positions. No game command waits for this channel.
+  let stream=null,retryMotion=0,live=false;
+  function unwatch(){
+    stream?.abort();stream=null;live=false;
+  }
+  async function watch(token){
+    if(stream||document.hidden||performance.now()<retryMotion||!window.ReadableStream)return;
+    const ctl=stream=new AbortController();
+    let watchdog=setTimeout(()=>ctl.abort(),4500);
+    try{
+      const response=await EmberNet.motion(token,ctl.signal);
+      if(!response.ok||!response.body)return;
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let buffer='';
+      while(stream===ctl){
+        const {value,done}=await reader.read();
+        if(done||stream!==ctl)break;
+        buffer+=decoder.decode(value,{stream:true});
+        const frames=buffer.split('\n\n');
+        buffer=frames.pop();
+        for(const frame of frames){
+          if(!frame.startsWith('data:'))continue;
+          for(const a of JSON.parse(frame.slice(5)))land.motion(a);
+          live=true;
+          clearTimeout(watchdog);
+          watchdog=setTimeout(()=>ctl.abort(),3500);
+        }
+      }
+    }catch{/* Ordinary world responses keep supplying the same positions. */}
+    finally{
+      clearTimeout(watchdog);
+      if(stream===ctl){unwatch();retryMotion=performance.now()+8000;}
+    }
   }
   // Render at the display cadence. Network samples are coalesced, never queued in a backlog.
   async function tick(){
     if(!ui.active||sending)return;
     const tag=generation;
     clearTimeout(timer);
+    // A hit carries pending input and returns the same full state. Do not
+    // park a redundant poll ahead of the next swing.
+    const remaining=Math.max(nextPoll,lastHitReply+105)-performance.now();
+    if(attackBusy||remaining>1){
+      timer=setTimeout(tick,attackBusy?40:Math.ceil(remaining));
+      return;
+    }
     sending=true;lastSend=performance.now();
     if(!document.hidden)await send('move');
     if(!ui.active||tag!==generation)return;
     sending=false;
-    const busy=land.moving||dx||dy||Object.keys(keys).length||held;
-    const nearby=party.effects.length||game.others.some(a=>a.vx||a.vy)||game.mobs.some(m=>m.angry);
-    const period=offline?1100:busy?145:nearby?175:325;
-    timer=setTimeout(tick,Math.max(8,period-(performance.now()-lastSend)));
+    const busy=land.moving||inputX()||inputY();
+    const nearby=party.effects.length||(!live&&game.others.length)||game.mobs.some(m=>m.angry);
+    const period=offline?1100:busy?145:live&&game.others.length?225:nearby?155:325;
+    timer=setTimeout(tick,Math.max(8,Math.max(nextPoll,lastSend+period)-performance.now()));
   }
 
   const slotName=i=>i?'Второй герой':'Основной герой';
@@ -752,14 +831,17 @@
   function spark(x,y,color,size=1){
     q.fillStyle=color;q.fillRect(Math.round(x),Math.round(y),size,size);
   }
+  const circle=Array.from({length:48},(_,i)=>[Math.cos(i*Math.PI/24),Math.sin(i*Math.PI/24)*.55]);
+  let particleStep=1;
   function ring(x,y,r,color){
-    for(let i=0;i<48;i++){
-      const a=i*Math.PI/24;
-      spark(x+r*Math.cos(a),y+r*.55*Math.sin(a),color,i%4?1:2);
+    q.fillStyle=color;
+    for(let i=0;i<48;i+=particleStep){
+      const size=i%4?1:2;
+      q.fillRect(Math.round(x+r*circle[i][0]),Math.round(y+r*circle[i][1]),size,size);
     }
   }
   function bolt(x,y,tx,ty,age){
-    const steps=Math.max(2,Math.ceil(Math.hypot(tx-x,ty-y)));
+    const steps=Math.max(2,Math.ceil(Math.hypot(tx-x,ty-y)/particleStep));
     for(let i=0;i<=steps;i++){
       const p=i/steps,jitter=Math.sin(i*.4+Math.floor(age*25))*Math.sin(p*Math.PI)*3;
       const bx=x+(tx-x)*p+jitter,by=y+(ty-y)*p-jitter;
@@ -811,7 +893,7 @@
         const mid=x+ux*10-uy*across*.42,top=y-15+uy*10+ux*across*.42;
         const end=b.extra?.[j-1]||[tx-uy*across,ty+ux*across];
         const tint=fused?'#ff623f':fan?'#ffb346':'#ffd468';
-        for(let i=0;i<(fused?32:11);i++){
+        for(let i=0;i<(fused?32:11);i+=particleStep){
           const d=Math.max(0,progress-i*.024);
           spark(mid+(end[0]-mid)*d,top+(end[1]-10-top)*d,i<2?'#fffbd9':tint,i===0||fused?3:1);
         }
@@ -831,14 +913,14 @@
     if(proj){
       const color=colors[proj]||'#fff3bd';
       for(const [u,v] of [[tx,ty],...(b.extra||[])]){
-        for(let i=0;i<7;i++){
+        for(let i=0;i<7;i+=particleStep){
           const d=Math.max(0,p-i*.025);
           spark(x+(u-x)*d,y-15+(v-y+6)*d-(proj==='grenade'?Math.sin(d*Math.PI)*14:0),i?color:'#fffde8',i<3?2:1);
         }
       }
     }else if(b.id==='basic'){
       const angle=Math.atan2(ty-y+5,tx-x);
-      for(let i=0;i<12;i++){
+      for(let i=0;i<12;i+=particleStep){
         const u=angle-1.1+p*2.2-i*.068;
         spark(x+Math.cos(u)*17,y-14+Math.sin(u)*14,i<4?'#fff8cd':'#b4b1d1',i<3?2:1);
       }
@@ -856,13 +938,18 @@
     if(!party||swapping||!shade.hidden||skill>=hero().ranges.length)return;
     const h=hero(),s=skill>4?art.skills[h.extra[skill-5]]:skill?skillsOf(h)[skill-1]:null;
     if(skill===4)return panel('Навыки · '+label(h.cls),'Очки таланта · '+h.talent+skillsPanel(h));
-    if(attackBusy||offline||h.dead)return;
+    if(attackBusy||offline||h.dead||(!skill&&performance.now()-lastHitReply<85))return;
     if(s&&!h.skills[s.id])return inventory();
     if(h.ready[skill]>serverNow()||party.next>serverNow())return;
     const reach=h.ranges[skill];
-    const valid=reach?game.mobs.filter(m=>m.hp>0&&distance(m)<=reach):[];
-    const score=m=>aim?Math.hypot(m.x-aim.x,m.y-aim.y):distance(m);
-    const target=valid.sort((a,b)=>score(a)-score(b))[0];
+    let target,best=Infinity;
+    if(reach)for(const m of game.mobs){
+      if(!m.hp)continue;
+      const d=(m.x-actor.x)**2+(m.y-actor.y)**2;
+      if(d>reach*reach)continue;
+      const score=aim?(m.x-aim.x)**2+(m.y-aim.y)**2:d;
+      if(score<best){best=score;target=m;}
+    }
     if(reach&&!target){if(!(held||keys.attack)||skill)note(msg.range);return;}
     if(target)face=target.x>=actor.x?1:-1;
     const tag=generation;
@@ -873,7 +960,7 @@
     art.play(shot==='bullet'?(s?.act?.n?'owVolley':'owGun'):shot==='lightning'||s?.act?.type==='totem'?'owThunder':shot||s&&!['strike','multi','dash'].includes(s.act.type)?'owSpell':'swing');
     send('hit',target?{mob:target.id,skill}:{skill}).then(r=>{
       if(tag!==generation)return;
-      attackBusy=false;
+      attackBusy=false;lastHitReply=performance.now();
       if(!r||h.cls!==hero().cls)return;
       actor.target=r.party.cast;
       if(target&&r.damage){if(!shot)art.play('owClash');hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
@@ -902,15 +989,22 @@
     if(letters.canvas.width!==w||letters.canvas.height!==h){letters.canvas.width=w;letters.canvas.height=h;}
     letters.clearRect(0,0,w,h);
     const moving=!offline&&!hero().dead&&shade.hidden&&!document.hidden;
-    const vx=moving?Math.max(-1,Math.min(1,dx+(keys.right?1:0)-(keys.left?1:0))):0;
-    const vy=moving?Math.max(-1,Math.min(1,dy+(keys.down?1:0)-(keys.up?1:0))):0;
+    const vx=moving?inputX():0,vy=moving?inputY():0;
     const oldX=actor.x,oldY=actor.y,dt=land.frame(t,vx,vy);
     updateInteraction();
     const walk=!!(vx||vy)&&Math.hypot(actor.x-oldX,actor.y-oldY)>.01;
     ambient(t,walk);
     if(vx&&t-swing>320)face=Math.sign(vx);
-    if(moving&&land.moving&&!sending&&t-lastSend>=145)tick();
+    const edge=!!(vx||vy)!==!!(sentX||sentY)||Math.hypot(vx-sentX,vy-sentY)>.85;
     if(moving&&(held||keys.attack))attack(0);
+    if(idlePoll&&moving&&edge&&land.moving&&t>=nextPoll){
+      lastSend=t;send('move');
+    }
+    if(!offline&&!document.hidden&&!sending&&!attackBusy&&t>=nextPoll&&
+       (edge&&(land.moving||!vx&&!vy)||land.moving&&t-lastSend>=145&&t>=lastHitReply+105)){
+      if(edge)lastHitReply=0;
+      tick();
+    }
     camX=Math.round(actor.x-W/2);camY=Math.round(actor.y-H/2);
     q.fillStyle='#111422';q.fillRect(0,0,W,H);q.save();q.translate(-camX,-camY);
     land.draw(q,camX,camY,W,H);
@@ -921,20 +1015,40 @@
     const guide=id('owGuide');
     if(guide.hidden!==!!lord)guide.hidden=!!lord;
     for(const a of game.mobs)if(a.kind==='lord'&&a.hp&&a.spell&&distance(a)<420)WorldLords.ground(q,a,now);
-    const text=(x,y,s,color='#ffdc96',energyCost=0)=>{
-      const g=letters;
+    const plates=[];
+    const text=(x,y,s,color='#ffdc96',energyCost=0,optional=false)=>{
       x=Math.round((x-camX)*zoom);y=Math.round((y-camY)*zoom);
       if(x<0||x>w||y<0||y>h)return;
-      g.font='bold '+(zoom<=2?12:14)+'px "Ember Pixel", monospace';g.textAlign='center';g.fillStyle='#121021de';
-      const base=Math.ceil(g.measureText(s).width);
-      const width=base+(energyCost?16+Math.ceil(g.measureText(String(energyCost)).width):0);
-      x=Math.max(width/2+6,Math.min(w-width/2-6,x));
-      const left=Math.round(x-width/2);
-      g.fillRect(left-4,y-13,width+8,17);g.fillStyle=color;g.textAlign='left';g.fillText(s,left,y);
-      if(energyCost){
-        if(atlas.naturalWidth)g.drawImage(atlas,96,96,16,16,left+base+1,y-13,16,16);
-        g.fillText(String(energyCost),left+base+16,y);
+      const size=zoom<=2?12:14,key=size+color+'|'+energyCost+'|'+s;
+      let tile=nameplates.get(key);
+      if(!tile){
+        const font='bold '+size+'px "Ember Pixel", monospace';
+        letters.font=font;
+        const base=Math.ceil(letters.measureText(s).width);
+        tile=document.createElement('canvas');
+        tile.width=base+8+(energyCost?16+Math.ceil(letters.measureText(String(energyCost)).width):0);
+        tile.height=19;
+        const g=tile.getContext('2d');
+        g.font=font;g.fillStyle='#121021de';g.fillRect(0,1,tile.width,17);
+        g.fillStyle=color;g.fillText(s,4,14);
+        if(energyCost){
+          if(atlas.naturalWidth)g.drawImage(atlas,96,96,16,16,base+5,1,16,16);
+          g.fillText(String(energyCost),base+20,14);
+        }
+        if(nameplates.size>=192)nameplates.delete(nameplates.keys().next().value);
+        nameplates.set(key,tile);
       }
+      const left=Math.max(2,Math.min(w-tile.width-2,Math.round(x-tile.width/2)));
+      const overlaps=()=>plates.some(b=>Math.abs(b.y-y)<18&&left<b.right+2&&left+tile.width+2>b.left);
+      if(overlaps()){
+        y-=19;
+        if(overlaps()){
+          if(optional)return;
+          y-=19;
+        }
+      }
+      plates.push({left,right:left+tile.width,y});
+      letters.drawImage(tile,left,y-14);
     };
     if(game.sealed){
       const {x,y,task}=game.sealed;
@@ -1016,15 +1130,19 @@
       const price=power&&!m.paid?power.cost[m.kind]:0;
       text(x,top-3,(m.angry?'! ':'')+(m.kind==='guardian'?'Страж':art.enemies[m.sprite].ru),m.angry?'#ff8b67':'#ffd3ab',price);
     }
+    let activeEffects=0;
     for(const a of game.others){
       const pos=land.sample(a,dt,now);
       if(pos.x<camX-35||pos.x>camX+W+35||pos.y<camY-25||pos.y>camY+H+45)continue;
-      const since=now-a.attack,run=now-a.at<.4&&(a.vx||a.vy);
+      const since=pos.swing==null?Infinity:Math.max(0,(t-pos.swing)/1000),run=pos.running;
+      if(since<.36||a.effects?.length)activeEffects++;
+      particleStep=activeEffects>16?3:activeEffects>6?2:1;
       effects(a,pos.x,pos.y,now);
-      person(a.cls,pos.x,pos.y,a.dead?'dead':since<.36?'attack':run?'run':'idle',a.face<0,since,false,kit(a,a.second),run&&a.vy<-.35&&!(since<.36));
-      if(a.cast&&since<.36)castFx(a.cls,a.cast,pos.x,pos.y,since);
-      text(pos.x,pos.y-32,a.until>now?a.bubble:a.name,'#9bdefb');
+      person(a.cls,pos.x,pos.y,a.dead?'dead':since<.36?'attack':run?'run':'idle',pos.face<0,since,false,kit(a,a.second),run&&pos.vy<-.35&&!(since<.36));
+      if(pos.cast&&!a.dead&&since<.36)castFx(a.cls,pos.cast,pos.x,pos.y,since);
+      text(pos.x,pos.y-32,a.until>now?a.bubble:a.name,'#9bdefb',0,!(a.until>now));
     }
+    particleStep=1;
     const x=Math.round(actor.x),y=Math.round(actor.y);
     effects(party,x,y,now);
     const hit=(t-swing)/1000,attacking=actor.target&&hit<.36;
@@ -1103,7 +1221,9 @@
     document.addEventListener('keydown',control,true);
     window.addEventListener('keyup',e=>{delete keys[actionFor(e.code)];});
     refreshHints();
-    window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);
+    window.addEventListener('blur',stop);document.addEventListener('visibilitychange',()=>{
+      stop();if(document.hidden)unwatch();
+    });
     const pad=id('owPad');
     pad.onpointermove=e=>{
       if(e.pointerId!==stick)return;

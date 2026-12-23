@@ -43,6 +43,7 @@ class PostgreSQLAdapter:
     Adapter that provides SQLite-like interface for PostgreSQL.
     All table names are automatically prefixed with 'app_' to avoid conflicts.
     """
+    supports_for_update = True
     
     def __init__(self):
         self.connection_params = {

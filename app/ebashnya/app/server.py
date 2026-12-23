@@ -21,7 +21,7 @@ import html as _html
 import random
 import base64, decimal, hashlib, hmac, io, json, os, sqlite3, threading, time, urllib.parse, urllib.request, urllib.error, mimetypes, logging
 
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip()
@@ -9315,7 +9315,7 @@ class Handler(BaseHTTPRequestHandler):
         u, f = self.signed()
         if not u:
             return self.send_json(401, {"ok": False, "reason": "not signed in"})
-        if path == "/api/world":
+        if path in ("/api/world", "/api/world/motion"):
             if not FEATURES.enabled:
                 return self.send_json(404, {"ok": False})
             if not rate_ok(u["id"], "world"):
@@ -9325,9 +9325,34 @@ class Handler(BaseHTTPRequestHandler):
             body = self.body(2048)
             if not body:
                 return self.send_json(400, {"ok": False})
+            relay = getattr(self.server, "motion", None)
+            if path == "/api/world/motion":
+                if not FEATURES.world or not relay:
+                    return self.send_json(404, {"ok": False})
+                sid, token = _clean_id(body.get("sid")), body.get("token")
+                with db_lock:
+                    row = db.execute("SELECT state FROM ow_party WHERE uid=? AND online_until>?",
+                                     (u["id"], time.time())).fetchone()
+                    state = json.loads(row[0]) if row else {}
+                    allowed = (sid and token and state.get("token")==token and state.get("session")==sid
+                               and _session_ok(u["id"], sid))
+                if not allowed:
+                    return self.send_json(403, {"ok": False})
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                self.watch = (u["id"], token)
+                return
             if body.get("cmd") in ("status", "enter", "shop"):
                 ensure_player(u)
-            return self.send_json(*world_request(u, body))
+            code, result = world_request(u, body)
+            if relay and result.get("ok"):
+                relay.publish(u["id"], body["cmd"], result)
+            return self.send_json(code, result)
         if path not in ("/api/stars/invoice", "/api/stars/skip") and not rate_ok(u["id"], "post"):
             return self.send_json(429, {"ok": False, "reason": "slow"})
         is_new = ensure_player(u)
@@ -10546,9 +10571,5 @@ if __name__ == "__main__":
     threading.Thread(target=ac_scan, daemon=True).start()
     threading.Thread(target=ac_digest_loop, daemon=True).start()
     log.info("Emberspire on 127.0.0.1:%s, game folder %s", PORT, PUBLIC)
-    # v231: the standard backlog is 5 waiting connections — under a burst (a few hundred players at once) the rest were
-    # refused and Caddy answered 502. 256 waiting connections, and request threads never hold the process at exit.
-    class _Server(ThreadingHTTPServer):
-        request_queue_size = 256
-        daemon_threads = True
-    _Server(("127.0.0.1", PORT), Handler).serve_forever()
+    from pooled_http import PooledHTTPServer
+    PooledHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

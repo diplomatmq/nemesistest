@@ -4,7 +4,6 @@ import os
 import sys
 import time
 from pathlib import Path
-from http.server import ThreadingHTTPServer
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 os.environ.update(DB_PATH=":memory:", BOT_TOKEN="local-only", OPEN_WORLD="1", ENERGY_PHASE="full",
@@ -12,6 +11,7 @@ os.environ.update(DB_PATH=":memory:", BOT_TOKEN="local-only", OPEN_WORLD="1", EN
 if "--cooldown" in sys.argv:
     os.environ.update(ENERGY_PHASE="off", ENERGY_SALE="0", ENERGY_CONVERT="0")
 import server as s
+from pooled_http import PooledHTTPServer
 
 s.open_world.regions.start=lambda uid: int(os.environ.get("OW_BIRTH",0))
 s.tg = lambda *a, **k: {"ok":False}
@@ -42,6 +42,16 @@ with s.db_lock:
     guest_save=dict(sv,owner=guest["id"],cls="mage",room=53,maxCleared=52,st=dict(sv["st"],wins=52,bosses=1))
     s.db.execute("INSERT INTO saves(uid,data,score,ts) VALUES(?,?,?,?)",(guest["id"],json.dumps(guest_save),52052012,sv["savedAt"]))
     s.open_world.backfill(s.db)
+    if os.environ.get("OW_DUO"):
+        for who,save in ((u,sv),(guest,guest_save)):
+            p=s.open_world.initial(save,time.time())
+            p["heroes"].append(s.open_world.new_hero("paladin"))
+            if os.environ.get("OW_BRAWL"):
+                p.update(x=s.open_world.regions.anchor(0)*s.open_world.regions.W+610,y=350,
+                         story={"0":dict(done=[0,1,2,3],active={"4":0},flags=[],pin=4)})
+            s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
+                         (who["id"],json.dumps(p),"{}",0))
+        s.db.commit()
     if os.environ.get("OW_GUIDE"):
         s.db.execute("UPDATE players SET stars=60 WHERE id=?",(u["id"],))
         s.db.commit()
@@ -85,7 +95,7 @@ with s.db_lock:
         s.db.execute("INSERT INTO ow_party(uid,state,public_view,online_until) VALUES(?,?,?,?)",
                      (u["id"],json.dumps(p),"{}",0))
         s.db.commit()
-with ThreadingHTTPServer(("127.0.0.1",18763),s.Handler) as http:
+with PooledHTTPServer(("127.0.0.1",18763),s.Handler) as http:
     if "--browser" in sys.argv:
         import subprocess
         import threading

@@ -9,7 +9,6 @@ function signed(who){
   params.set('hash',hmac(hmac('WebAppData','local-only'),Array.from(params,kv=>kv.join('=')).join('\n')).toString('hex'));
   return String(params);
 }
-const params=signed(user);
 (async()=>{
   const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',headless:true});
   const desktop=!!process.env.OW_DESKTOP;
@@ -51,33 +50,41 @@ const params=signed(user);
     return Math.round(x);
   };
   try{
-    await page.route('**/*',r=>r.request().resourceType()!=='media'&&r.request().url().startsWith('http://127.0.0.1:18763/')?r.continue():r.abort());
-    await page.addInitScript(({initData,user,desktop})=>{
-      const events={};
-      window.audioEvents=[];
-      const setValue=AudioParam.prototype.setValueAtTime;
-      AudioParam.prototype.setValueAtTime=function(value,when){
-        if(value>=80)window.audioEvents.push(value);
-        return setValue.call(this,value,when);
-      };
-      window.fsCalls=[];
-      window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:desktop?'tdesktop':'android',
-        isVersionAtLeast:v=>desktop?Number(v)<=8:v==='6.1',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},
-        onEvent(name,fn){(events[name]??=[]).push(fn);},
-        requestFullscreen(){
-          window.fsCalls.push('request');
-          this.isFullscreen=true;this.contentSafeAreaInset={top:40};
-          events.fullscreenChanged.forEach(f=>f());
-        },
-        exitFullscreen(){
-          window.fsCalls.push('exit');this.isFullscreen=false;
-          events.fullscreenChanged.forEach(f=>f());
-        },
-        BackButton:{show(){},hide(){},onClick(fn){window.testBack=fn;}},
-        openLink(){throw Error('External link');}}};
-    },{initData:String(params),user,desktop});
-    await page.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded',timeout:60000});
-    await page.waitForSelector('#title.pixelTitle #tcv',{state:'visible',timeout:30000});
+    async function launch(client,who,desktop){
+      await client.route('**/*',r=>r.request().resourceType()!=='media'&&r.request().url().startsWith('http://127.0.0.1:18763/')?r.continue():r.abort());
+      await client.addInitScript(({initData,user,desktop})=>{
+        const events={};
+        window.audioEvents=[];
+        const setValue=AudioParam.prototype.setValueAtTime;
+        AudioParam.prototype.setValueAtTime=function(value,when){
+          if(value>=80)window.audioEvents.push(value);
+          return setValue.call(this,value,when);
+        };
+        window.fsCalls=[];
+        window.Telegram={WebApp:{initData,initDataUnsafe:{user},platform:desktop?'tdesktop':'android',
+          isVersionAtLeast:v=>desktop?Number(v)<=8:v==='6.1',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},
+          onEvent(name,fn){(events[name]??=[]).push(fn);},
+          requestFullscreen(){
+            window.fsCalls.push('request');
+            this.isFullscreen=true;this.contentSafeAreaInset={top:40};
+            events.fullscreenChanged.forEach(f=>f());
+          },
+          exitFullscreen(){
+            window.fsCalls.push('exit');this.isFullscreen=false;
+            events.fullscreenChanged.forEach(f=>f());
+          },
+          BackButton:{show(){},hide(){},onClick(fn){window.testBack=fn;}},
+          openLink(){throw Error('External link');}}};
+      },{initData:signed(who),user:who,desktop});
+      await client.goto('http://127.0.0.1:18763/',{waitUntil:'domcontentloaded',timeout:60000});
+      await client.waitForSelector('#title.pixelTitle #tcv',{state:'visible',timeout:30000});
+    }
+    await launch(page,user,desktop);
+    if(process.env.OW_DUO){
+      await require('./world-duo.cjs')(browser,page,launch,errors);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(desktop){
       assert.deepEqual(await page.evaluate(()=>window.fsCalls),[]);
     }

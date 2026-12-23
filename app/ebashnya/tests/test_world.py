@@ -943,6 +943,59 @@ class Integration(unittest.TestCase):
             self.assertNotIn("vx",a)
             self.assertNotIn("vy",a)
 
+    def test_overlapping_turn_is_applied_once_in_both_arrival_orders(self):
+        a,b=self.c,Client(802)
+        stamp=time.time()
+        with patch("time.time",return_value=stamp):
+            self.assertTrue(a.run("enter")["moveOverlap"])
+            b.run("enter")
+        prev=[[1,0,.1]]
+        turn=dict(steps=[[0,-1,.1]],carry=prev,seq=2)
+        with patch("time.time",return_value=stamp+.1):
+            a.run("move",steps=prev)
+        with patch("time.time",return_value=stamp+.25):
+            for c in (a,b):
+                p=c.run("move",**turn)["party"]
+                self.assertEqual((p["x"],p["y"],p["vx"],p["vy"]),(489,340,0,-1))
+            self.assertEqual(b.run("move",steps=prev,seq=1)["reason"],"replay")
+            # A sequence gap cannot increase the elapsed time budget.
+            p=b.run("move",steps=prev,carry=prev,seq=5,stopped=True)["party"]
+            self.assertAlmostEqual(p["x"],493.5,places=2)
+            self.assertEqual((p["vx"],p["vy"]),(0,0))
+            for bad in (None,prev*33,[[1,0,-.1]]):
+                self.assertFalse(b.run("move",steps=[],carry=bad,seq=8)["ok"])
+            self.assertFalse(b.run("move",x=0,y=0,carry=prev)["ok"])
+
+    def test_attack_can_overtake_a_step_without_duplicating_it(self):
+        c=self.c
+        c.run("enter")
+        z,spawns=ow.regions.wild(-409,617)
+        x,y,_,_=spawns[8]
+        c.change(x=x,y=y)
+        stamp=time.time()
+        with patch("time.time",return_value=stamp):
+            c.run("enter")
+        with patch("time.time",return_value=stamp+.2):
+            # An empty poll and a step are both still in transit.
+            r=c.run("hit",mob=z["base"]+8,skill=0,seq=3,carry=[[1,0,.05]],steps=[],stopped=True)
+            self.assertTrue(r["ok"],r)
+            self.assertGreater(r["damage"],0)
+            self.assertAlmostEqual(r["party"]["x"],x+4.5,places=2)
+            self.assertEqual(c.run("move",seq=2,steps=[[1,0,.05]])["reason"],"replay")
+            self.assertEqual(c.run("move",seq=1,steps=[])["reason"],"replay")
+
+    def test_idle_spawn_keeps_its_original_patrol(self):
+        c=self.c
+        stamp=time.time()
+        with patch("time.time",return_value=stamp):
+            c.run("enter")
+            result=c.run("move",steps=[])
+        m=next(a for a in result["mobs"] if a["id"]==0)
+        spec=ow.SPAWNS[0]
+        simulated=ow.spawn(0,spec)
+        ow.patrol(simulated,spec,stamp,[],{}, {})
+        self.assertEqual((m["x"],m["y"]),(round(simulated["x"],2),round(simulated["y"],2)))
+
     def test_motion_stream_authority_and_session(self):
         from http.client import HTTPConnection
         import threading

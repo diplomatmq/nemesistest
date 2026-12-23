@@ -16,6 +16,7 @@ class MotionRelay:
         self.last_mob = {}
         self.idle = {}
         self.done = threading.Event()
+        self.wake = threading.Event()
         self.thread = threading.Thread(target=self._serve, daemon=True, name="world-motion")
         self.thread.start()
 
@@ -31,6 +32,7 @@ class MotionRelay:
             # No subscriptions until the next successful world command.
             self.viewers[uid] = dict(sock=sock, token=token, visible=set(), ping=0,
                                      expires=time.monotonic()+3)
+            self.wake.set()
             return True
 
     def publish(self, uid, cmd, result):
@@ -42,6 +44,7 @@ class MotionRelay:
             viewer = self.viewers.get(uid)
             if viewer and (cmd=="tower" or party and viewer["token"]!=party["token"]):
                 viewer["expires"] = 0
+                self.wake.set()
             elif viewer and party:
                 # Player marks are strings. Encounter IDs are numbers. A clan
                 # guardian's number is shared by distinct private encounters.
@@ -68,6 +71,7 @@ class MotionRelay:
                 self.changes[mid] = dict(mob=mid, at=now, x=m["x"], y=m["y"], hp=m["hp"],
                     angry=bool(m.get("angry")), wind=m.get("wind",0), last=m.get("last",0),
                     respawn=m.get("respawn",0))
+                self.wake.set()
             if cmd=="leave" or party.get("room") or party["heroes"][party["active"]]["dead"]:
                 self.changes.pop(party["mark"], None)
                 self.idle.pop(party["mark"], None)
@@ -93,6 +97,7 @@ class MotionRelay:
                     if "attack" in earlier:
                         msg.update(attack=earlier["attack"],cast=earlier["cast"])
                 self.changes[party["mark"]] = msg
+                self.wake.set()
 
     @staticmethod
     def _near(v, a):
@@ -100,10 +105,17 @@ class MotionRelay:
                 and regions.biome(regions.cell(a)[0])==v["bio"])
 
     def _serve(self):
-        cleanup = 0
-        while not self.done.wait(1/40):
+        cleanup = next_flush = 0
+        while not self.done.is_set():
+            # Wake immediately after a quiet spell. Batch bursts more
+            # aggressively in a crowd, where each flush fans out widely.
+            self.wake.wait(.25)
+            if self.done.wait(max(0, next_flush-time.monotonic())):
+                break
             now = time.monotonic()
             with self.lock:
+                self.wake.clear()
+                next_flush = now+min(.025,.006+.0006*len(self.viewers))
                 if now>cleanup:
                     cleanup = now+5
                     cutoff = time.time()-6
@@ -138,6 +150,7 @@ class MotionRelay:
 
     def close(self):
         self.done.set()
+        self.wake.set()
         self.thread.join()
         for v in self.viewers.values():
             v["sock"].close()

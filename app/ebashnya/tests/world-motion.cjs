@@ -88,6 +88,19 @@ test('a late poll cannot roll back damage or restart a peer swing',()=>{
   assert.equal(strike.cast.id,'basic');
 });
 
+test('one-way transit advances a moving peer and a chasing mob, never a wind-up',()=>{
+  const {field,a,frame}=scene();
+  const m={id:77,x:420,y:310,angry:true,hp:255};
+  field.accept({now:1,party:{x:480,y:349,active:0,heroes:[{}]},others:[a],mobs:[m]});
+  field.motion({...a,x:409,at:1.1},1.19);
+  field.motion({mob:77,x:429,y:310,hp:255,angry:true,at:1.1},1.19);
+  const peer=frame(),mob=field.sample(m,1/60);
+  assert.ok(peer.goal.x>417&&peer.goal.x<419);
+  assert.ok(mob.goal.x>437&&mob.goal.x<439);
+  field.motion({mob:77,x:430,y:310,hp:255,angry:true,at:1.2,wind:2},1.29);
+  assert.equal(field.sample(m,1/60).goal.x,430);
+});
+
 test('a late idle response preserves the first step already on its way',()=>{
   const {field}=scene();
   field.frame(1050,1,0);

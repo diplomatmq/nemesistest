@@ -1507,8 +1507,11 @@ def notice_set(user, body):
 # The table is never reset: when the date passes, the three highest players win, the bot names them, and the owner starts the next season.
 def _season():
     r = db.execute("SELECT v FROM kv WHERE k='season'").fetchone()
+    return _parse_season(r[0] if r else None)
+
+def _parse_season(raw):
     try:
-        return json.loads(r[0]) if r else None
+        return json.loads(raw) if raw else None
     except ValueError:
         return None
 
@@ -9003,6 +9006,7 @@ def world_request(user, body):
 
 
 class Handler(BaseHTTPRequestHandler):
+    disable_nagle_algorithm = True
     # v389: a client that opens a connection and then goes silent (a phone that lost its network, a half-sent request) used to hold
     # its worker and its file descriptor forever; with a fixed worker pool they piled up to the 1024-descriptor limit and the app
     # stopped answering. Every socket read now gives up after this many seconds.
@@ -9309,6 +9313,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(200, {"ok": True})
 
     def do_POST(self):
+        started = time.perf_counter()
         path = urllib.parse.urlparse(self.path).path
         if path == "/api/tg-update":
             return self.tg_update()
@@ -9322,7 +9327,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(429, {"ok": False})
             if not gate_pass(u, f):
                 return self.send_json(423, {"ok": False})
-            body = self.body(2048)
+            # Two batches of up to 32 analog directions with durations.
+            body = self.body(6144 if path == "/api/world" else 2048)
             if not body:
                 return self.send_json(400, {"ok": False})
             relay = getattr(self.server, "motion", None)
@@ -9352,7 +9358,10 @@ class Handler(BaseHTTPRequestHandler):
             code, result = world_request(u, body)
             if relay and result.get("ok"):
                 relay.publish(u["id"], body["cmd"], result)
-            return self.send_json(code, result)
+            if body.get("cmd") in ("move", "hit"):
+                result.update(sentAt=time.time(), workMs=round((time.perf_counter()-started)*1000, 2))
+            raw = json.dumps(result, ensure_ascii=False, default=_json_default, separators=(",", ":")).encode()
+            return self.send_bytes(code, raw, "application/json; charset=utf-8", "no-store")
         if path not in ("/api/stars/invoice", "/api/stars/skip") and not rate_ok(u["id"], "post"):
             return self.send_json(429, {"ok": False, "reason": "slow"})
         is_new = ensure_player(u)

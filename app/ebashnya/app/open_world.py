@@ -198,6 +198,11 @@ def monster_hit(m,p,hero,damage,now):
         hero.update(losses=hero["losses"]+1,dead=now+5)
 
 
+def idle_position(m,x,y,now):
+    phase=now*.72+m["id"]%23
+    return x+math.sin(phase)*12,y+math.cos(phase*.75)*8
+
+
 def patrol(m, origin, now, people, p, hero):
     # The first nearby request advances a shared monster. Polling faster cannot
     # speed it up; threat and attack times are measured on the server.
@@ -230,8 +235,7 @@ def patrol(m, origin, now, people, p, hero):
     if m.get("slow",0)>now:
         dt*=.45
     if distance>((224 if m.get("angry") else 125) if lord else 155 if m.get("angry") else 98):
-        phase=now*.72+m["id"]%23
-        dest=(x+math.sin(phase)*12,y+math.cos(phase*.75)*8)
+        dest=idle_position(m,x,y,now)
         m["angry"]=False
         m.pop("wind",None)
         if not m.get("stamp") or now-m["stamp"]>4:
@@ -317,6 +321,14 @@ def monsters(db, clan, rows, now, p, others, target=None):
     result={}
     for slot,(idx,spec) in specs.items():
         m=json.loads(stored[slot]) if slot in stored else spawn(idx,spec)
+        candidates=players if players and left<=spec[0]<=right and top<=spec[1]<=bottom else ()
+        # A fresh, distant spawn has no elapsed movement, threat or effects.
+        # Keep its exact patrol pose. Area attacks can still reach it below.
+        if not candidates and slot not in stored and idx!=target and m["kind"]!="lord":
+            m["x"],m["y"]=idle_position(m,*spec[:2],now)
+            m.update(angry=False,stamp=now)
+            result[idx]=(slot,m)
+            continue
         # Finish a paid v454 encounter with its original HP and participants.
         if "bio" not in m and m["contributors"]:
             m.update(bio=regions.biome(math.floor(spec[0]/regions.W)),_dirty=True)
@@ -330,7 +342,6 @@ def monsters(db, clan, rows, now, p, others, target=None):
         if m["hp"] and (m["kind"]=="lord" or idx==target or due or not recently_moved):
             was_active=m.get("angry") or near(m,*spec[:2])>17
             frozen=bool(m.get("spell")) and now-m.get("stamp",0)<.1
-            candidates=players if players and left<=spec[0]<=right and top<=spec[1]<=bottom else ()
             patrol(m,spec,now,candidates,p,hero)
             if not frozen and (m.get("angry") or was_active or idx==target):
                 m["_dirty"]=True
@@ -398,12 +409,26 @@ def run(server, user, b, cfg):
                "quest":["id","op","steps","destination"], "contracts":["id","op","role"], "temper":[],
                "projects":[], "give":["project"], "use":["place","period","steps"], "leave":[], "say":["text"],
                "atlas":[]}
+    carry = []
     if "steps" in b and cmd in ("move","hit","use","quest"):
         allowed[cmd].append("stopped")
         check(type(b.get("stopped",False)) is bool)
+        if cmd in ("move","hit"):
+            allowed[cmd].append("carry")
+            carry = b.get("carry", [])
+            check(isinstance(carry,list) and len(carry)<=32)
     check(cmd in allowed and b.keys() <= set(allowed[cmd]+["cmd","sid","token","seq"]))
     wallet = Wallet(db, cfg, uid, now)
-    passport = db.execute("SELECT introduced FROM ow_passport WHERE uid=?", (uid,)).fetchone()
+    # Keep the wallet lock and session check. Fetch the remaining per-tick
+    # state in one round trip to PostgreSQL without caching access decisions.
+    hot = cmd in ("move","hit")
+    if hot:
+        passport = db.execute("""SELECT w.introduced,p.state,c.clan,
+            (SELECT v FROM kv WHERE k='season') AS season_json
+            FROM ow_passport w LEFT JOIN ow_party p ON p.uid=w.uid
+            LEFT JOIN clan_members c ON c.uid=w.uid WHERE w.uid=?""", (uid,)).fetchone()
+    else:
+        passport = db.execute("SELECT introduced FROM ow_passport WHERE uid=?", (uid,)).fetchone()
     sv = None
     if cfg.world and not passport and cmd in ("status", "enter"):
         # A cloud save can arrive after the initial backfill. Only trust the stored save.
@@ -432,8 +457,12 @@ def run(server, user, b, cfg):
     check(cfg.world and passport, "locked")
     if cmd in ("enter","hit","give","use","say","create","train","path","reclass","tower","travel","equip","quest","contracts","temper"):
         check(not server.is_flagged(uid), "restricted")
-    row = db.execute("SELECT state FROM ow_party WHERE uid=?", (uid,)).fetchone()
-    p = json.loads(row[0]) if row else None
+    if hot:
+        _, state, cid, raw_season = passport
+        p = json.loads(state) if state else None
+    else:
+        row = db.execute("SELECT state FROM ow_party WHERE uid=?", (uid,)).fetchone()
+        p = json.loads(row[0]) if row else None
     if cmd in ("enter","tower"):
         sv=sv or server._save_of(uid)
         check(sv and sv["cls"] in CLASSES,"save")
@@ -469,7 +498,7 @@ def run(server, user, b, cfg):
             db.execute("DELETE FROM ow_presence WHERE uid=?",(uid,))
             return out
         p.update(token=secrets.token_urlsafe(20),session=sid,seq=0,tick=now,credit=0,vx=0,vy=0)
-        out.update(plans=PROJECTS,classes=CLASSES,drainCap=combat.DRAIN_CAP,price=server.PRICE["class"],
+        out.update(moveOverlap=True,plans=PROJECTS,classes=CLASSES,drainCap=combat.DRAIN_CAP,price=server.PRICE["class"],
                    biomes=regions.BIOMES,lords=regions.LORDS,techniques=lords.MOVES,
                    rituals=[story.ritual(i) for i in range(len(regions.BIOMES))],
                    sets={k:[dict(outfit=r["outfit"],items=r["items"]) for r in v] for k,v in paths.PATHS.items()})
@@ -478,13 +507,21 @@ def run(server, user, b, cfg):
         check(p and b.get("token")==p["token"] and p["token"] and p.get("session")==sid, "session")
         check("sheet" in p["heroes"][0],"session")
         check(type(b.get("seq")) is int and p["seq"] < b["seq"] < 2**53, "replay")
+        # A turn or an attack can overtake one movement packet. Consume the
+        # previous directions only if that command has not yet committed.
+        if p["seq"] == b["seq"]-1:
+            carry = []
         p["seq"] = b["seq"]
         if cmd in ("create","train","path","equip","reclass","switch","use","temper","contracts","quest"):
             sv=server._save_of(uid)
             check(sv,"save")
     p.pop("stance",None)
-    season = int((server._season() or {}).get("n") or 0)
-    cid = server._clan_of(uid)
+    if hot:
+        current = server._parse_season(raw_season)
+    else:
+        current = server._season()
+        cid = server._clan_of(uid)
+    season = int((current or {}).get("n") or 0)
     clan = str(season)+"/"+str(cid) if cid else ""
     rows = projects(db, clan)
     birth=p.setdefault("home",0)
@@ -545,7 +582,7 @@ def run(server, user, b, cfg):
         vx=vy=0
         if not hero["dead"]:
             if "steps" in b:
-                vx,vy=regions.inputs(p,b["steps"],now,MAP)
+                vx,vy=regions.inputs(p,b["steps"],now,MAP,carry)
             else:
                 move(p,b.get("x"),b.get("y"),now)
                 dx,dy=p["x"]-old_x,p["y"]-old_y

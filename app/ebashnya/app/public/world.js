@@ -83,7 +83,7 @@
   let art,root,scene,q,letters,shade,paper,land,game,party,power,powerTime=0,stamp=0,seq=0;
   let queue=Promise.resolve(),generation=0,drawId=0,timer=0,noticeTimer,announced=false,entering=false;
   let offline=false,lastSend=0,sending=false,attackBusy=false,hitTime=0;
-  let sentX=0,sentY=0,nextPoll=0,lastHitReply=0;
+  let sentX=0,sentY=0,nextPoll=0,lastHitSent=0;
   const kit=(h,second)=>Number.isInteger(h.outfit)?h.outfit:!second?'steel':!h.gear[0]?(h.gear[1]?'tunic':'bare'):!h.gear[1]?'blade':
     h.gear[1]>=7?'guardian':h.gear[1]>=3?'steel':'leather';
   let stick=null, keys={},dx=0,dy=0,held=false,camX=0,camY=0,zoom=2,actor={},swing=0,hurt=0,flash=0,face=1,aim=null;
@@ -91,6 +91,32 @@
   const distance=m=>Math.hypot(m.x-actor.x,m.y-actor.y);
   const closest=()=>land.places.reduce((a,b)=>distance(a)<distance(b)?a:b);
   const serverNow=()=>game.now+(performance.now()-stamp)/1000;
+  // Measure real gameplay deliveries, outside the ordered acknowledgement
+  // queue. The display is raw RTT. Only the animation clock uses a filter.
+  let ping=null,resetAt=0,transit=0;
+  function resetPing(){
+    resetAt=performance.now();ping=null;transit=0;
+    const el=id('owPing');
+    el.textContent='— мс';el.dataset.quality='unknown';
+    el.setAttribute('aria-label','Пинг недоступен');
+  }
+  function measure(start,received,r){
+    if(document.hidden||start<resetAt)return;
+    const elapsed=received-start,ms=Math.round(elapsed);
+    const work=Number.isFinite(r.workMs)?Math.min(elapsed,Math.max(0,r.workMs)):null;
+    const oneWay=Math.min(.14,(elapsed-(work??0))/2000);
+    transit=ping?transit+.2*(oneWay-transit):oneWay;
+    ping={ms,received,work};
+    const el=id('owPing');
+    el.textContent=ms+' мс';
+    el.dataset.quality=ms<90?'good':ms<150?'fair':'slow';
+    el.setAttribute('aria-label','Пинг '+ms+' мс. Подробнее');
+  }
+  function pingDetails(){
+    if(!ping)return note(offline?'Нет связи с сервером':'Ждём ответ сервера');
+    const {ms,work}=ping;
+    note('Пинг '+ms+' мс'+(work===null?'':' · сервер '+Math.round(work)+' мс · сеть и клиент ≈'+Math.max(0,ms-Math.round(work))+' мс'));
+  }
   const btn=(action,text,arg='',hot=false)=>`<button type="button" class="${hot?'hot':''}" data-do="${action}" data-value="${arg}">${text}</button>`;
   const picture=(cls,outfit)=>`<img src="${art.portrait(cls,outfit)}" alt="">`;
   const label=cls=>escape(art.classes[cls].ru);
@@ -179,14 +205,17 @@
     await account(cmd,{...params,key,version:power.version});
     button.disabled=false;
   }
-  function apply(r,ahead) {
+  function apply(r,ahead,received=performance.now()) {
     if(!land){
       game={};land=worldField(art,r.party);actor=land.render;
-      sentX=sentY=nextPoll=lastHitReply=0;
+      sentX=sentY=nextPoll=lastHitSent=0;
+      resetPing();
       swing=hitTime=hurt=flash=0;face=1;aim=null;sending=attackBusy=false;
     }
     if(r.sync){ui.reserve=r.sync.owReserve;art.syncTower(r.sync);}
-    land.accept(r,ahead);
+    stamp=received;
+    const now=(r.sentAt??r.now)+transit;
+    land.accept(r,ahead,now+Math.max(0,performance.now()-received)/1000);
     if(r.others.length&&!r.party.room)watch(r.party.token);
     else unwatch();
     const changed=!party||party.active!==r.party.active||hero().cls!==r.party.heroes[r.party.active].cls;
@@ -197,7 +226,7 @@
     }
     if(party&&hero().hp>r.party.heroes[party.active].hp){hurt=performance.now();art.play('owClash');}
     if(r.loot)art.play('level');
-    party=r.party;stamp=performance.now();Object.assign(game,r);game.sealed=r.sealed;ui.energy(r.energy);
+    party=r.party;Object.assign(game,r);game.now=now;game.sealed=r.sealed;ui.energy(r.energy);
     if(r.loot)note(r.loot.map(([xp,i,gold,n,it,full])=>label(party.heroes[n].cls)+' · +'+xp+' опыта · +'+gold+' золота'+(it?' · '+art.itemName(it,party.heroes[n].cls):full?' · сумка полна':'')).join(' / '));
     if(r.secret)note('Открыто тайное задание · смотри журнал');
     if(r.victory!=null)note(game.lords[r.victory]+' повержен! '+(game.access.includes((r.victory+1)%9)?'Проход открыт':'Смотри летопись'));
@@ -224,30 +253,52 @@
   }
   const axis=(stick,plus,minus)=>Math.max(-1,Math.min(1,stick+(keys[plus]?1:0)-(keys[minus]?1:0)));
   const inputX=()=>axis(dx,'right','left'),inputY=()=>axis(dy,'down','up');
-  // Only an empty poll may overlap one input. All mutations retain their
-  // sequence order, including responses which carry rewards or a new map.
-  let idlePoll=null;
-  function dispatch(cmd,params){
+  // Two inputs may be in flight, plus an older empty poll. Only movement
+  // may be overtaken. Rewards and zone changes stay in sequence.
+  let moveFlight=null,secondMove=null;
+  function dispatch(cmd,params,previous){
     const body={cmd,...params,token:party.token,seq:++seq};
-    nextPoll=Math.max(nextPoll,performance.now()-300)+135;
-    if(cmd==='move'||((cmd==='hit'||cmd==='use'||cmd==='quest')&&land.moving)){
+    const start=performance.now(),tag=generation;
+    if(cmd==='hit')lastHitSent=start;
+    nextPoll=Math.max(nextPoll,start-300)+135;
+    if(previous?.steps.length)body.carry=previous.steps;
+    if(cmd==='move'||body.carry||((cmd==='hit'||cmd==='use'||cmd==='quest')&&land.moving)){
       body.steps=land.take();
       sentX=body.steps.length?inputX():0;sentY=body.steps.length?inputY():0;
-      if(body.steps.length&&!sentX&&!sentY)body.stopped=true;
+      if((body.steps.length||body.carry)&&!sentX&&!sentY)body.stopped=true;
       if(cmd==='move'){body.zone=land.zone;body.rev=art.revision();body.inside=!!party.room;}
     }
-    return {body,reply:EmberNet.world(body).catch(()=>null)};
+    const request={body};
+    request.reply=EmberNet.world(body).then(r=>{
+      request.received=performance.now();
+      if(tag===generation&&r&&(cmd==='move'||cmd==='hit'))measure(start,request.received,r);
+      return r;
+    }).catch(()=>null);
+    return request;
   }
   function send(cmd,params={}){
     const tag=generation;
-    const idle=idlePoll;
-    idlePoll=null;
-    const early=idle&&!offline&&(cmd==='hit'||cmd==='move'&&land.moving)?dispatch(cmd,params):null;
-    if(early)idle.follow=early;
+    const waiting=secondMove;
+    const prior=cmd==='hit'&&waiting?.afterEmpty?waiting:moveFlight;
+    moveFlight=secondMove=null;
+    let early=prior&&!offline&&(cmd==='hit'||cmd==='move'&&(land.moving||sentX||sentY))
+      ?dispatch(cmd,params,prior.body):null;
+    if(early)prior.follow=early;
+    if(early&&cmd==='move'&&game.moveOverlap){
+      early.afterEmpty=!prior.body.steps.length&&!prior.body.carry;
+      secondMove=early;
+    }
+    // Both slots occupied by steps? Launch the hit as soon as the first
+    // slot clears instead of waiting for both round trips.
+    if(waiting&&!early&&cmd==='hit'&&!offline)waiting.onSlot=()=>{
+      if(tag===generation&&ui.active&&!offline)early=waiting.follow=dispatch(cmd,params,waiting.body);
+    };
     const job=queue.then(async()=>{
       if(!ui.active||tag!==generation||(!early&&offline&&cmd!=="move"))return;
       const request=early||dispatch(cmd,params),{body}=request;
-      if(cmd==='move'&&!body.steps.length&&queue===job)idlePoll=request;
+      if(secondMove===request)secondMove=null;
+      request.onSlot?.();
+      if(cmd==='move'&&(!body.steps.length||game.moveOverlap)&&queue===job)moveFlight=request;
       try{
         const r=await request.reply;
         if(tag!==generation)return;
@@ -264,9 +315,12 @@
           return;
         }
         if(offline){offline=false;note('Связь восстановлена');}
-        apply(r,request.follow?.body.steps);if(r.interrupted){close();return;}return r;
-      }catch{if(tag!==generation)return;offline=true;stop();note('Связь прервалась · подключаемся');}
-      finally{if(idlePoll===request)idlePoll=null;}
+        const ahead=request.follow?.body.steps,extra=request.follow?.follow?.body.steps;
+        apply(r,extra?ahead.concat(extra):ahead,request.received);
+        if(r.interrupted){close();return;}
+        return r;
+      }catch{if(tag!==generation)return;offline=true;resetPing();stop();note('Связь прервалась · подключаемся');}
+      finally{if(moveFlight===request)moveFlight=null;}
     });
     queue=job;
     return job;
@@ -328,7 +382,7 @@
     return true;
   };
   function leave(){
-    idlePoll=null;
+    moveFlight=secondMove=null;resetPing();
     unwatch();retryMotion=0;
     nameplates.clear();
     if(ui.active&&party)EmberNet.world({cmd:'leave',token:party.token,seq:++seq}).catch(()=>{});
@@ -358,7 +412,8 @@
         buffer=frames.pop();
         for(const frame of frames){
           if(!frame.startsWith('data:'))continue;
-          for(const a of JSON.parse(frame.slice(5)))land.motion(a);
+          const now=serverNow();
+          for(const a of JSON.parse(frame.slice(5)))land.motion(a,now);
           live=true;
           clearTimeout(watchdog);
           watchdog=setTimeout(()=>ctl.abort(),3500);
@@ -371,13 +426,15 @@
     }
   }
   // Render at the display cadence. Network samples are coalesced, never queued in a backlog.
-  async function tick(){
+  async function tick(urgent=false){
     if(!ui.active||sending)return;
     const tag=generation;
     clearTimeout(timer);
     // A hit carries pending input and returns the same full state. Do not
     // park a redundant poll ahead of the next swing.
-    const remaining=Math.max(nextPoll,lastHitReply+105)-performance.now();
+    // Let a direction edge borrow up to one interval. dispatch still charges
+    // that interval, so rapid tapping cannot sustain a higher request rate.
+    const remaining=(urgent?nextPoll-135:Math.max(nextPoll,lastHitSent+105))-performance.now();
     if(attackBusy||remaining>1){
       timer=setTimeout(tick,attackBusy?40:Math.ceil(remaining));
       return;
@@ -788,7 +845,7 @@
   async function click(e){
     const button=e.target.closest('[data-do]');if(!button)return;
     const k=button.dataset.do,v=button.dataset.value;
-    const actions={close,enter:ui.enter,exit:leave,
+    const actions={close,enter:ui.enter,exit:leave,ping:pingDetails,
       tower:()=>{close();art.tower();},stopAuto:()=>{art.stopAuto();ui.enter();},
       controls:()=>controls(),bind:()=>capture(v),preset:()=>preset(v),
       atlas:async()=>{const r=await send('atlas');if(r?.atlas&&!shade.hidden&&paper.contains(button))minimap(false,r.atlas);},
@@ -938,7 +995,7 @@
     if(!party||swapping||!shade.hidden||skill>=hero().ranges.length)return;
     const h=hero(),s=skill>4?art.skills[h.extra[skill-5]]:skill?skillsOf(h)[skill-1]:null;
     if(skill===4)return panel('Навыки · '+label(h.cls),'Очки таланта · '+h.talent+skillsPanel(h));
-    if(attackBusy||offline||h.dead||(!skill&&performance.now()-lastHitReply<85))return;
+    if(attackBusy||offline||h.dead||(!skill&&performance.now()-lastHitSent<85))return;
     if(s&&!h.skills[s.id])return inventory();
     if(h.ready[skill]>serverNow()||party.next>serverNow())return;
     const reach=h.ranges[skill];
@@ -960,7 +1017,7 @@
     art.play(shot==='bullet'?(s?.act?.n?'owVolley':'owGun'):shot==='lightning'||s?.act?.type==='totem'?'owThunder':shot||s&&!['strike','multi','dash'].includes(s.act.type)?'owSpell':'swing');
     send('hit',target?{mob:target.id,skill}:{skill}).then(r=>{
       if(tag!==generation)return;
-      attackBusy=false;lastHitReply=performance.now();
+      attackBusy=false;
       if(!r||h.cls!==hero().cls)return;
       actor.target=r.party.cast;
       if(target&&r.damage){if(!shot)art.play('owClash');hitTime=performance.now();actor.hit=r.damage;actor.victim=target;}
@@ -997,13 +1054,13 @@
     if(vx&&t-swing>320)face=Math.sign(vx);
     const edge=!!(vx||vy)!==!!(sentX||sentY)||Math.hypot(vx-sentX,vy-sentY)>.85;
     if(moving&&(held||keys.attack))attack(0);
-    if(idlePoll&&moving&&edge&&land.moving&&t>=nextPoll){
-      lastSend=t;send('move');
-    }
-    if(!offline&&!document.hidden&&!sending&&!attackBusy&&t>=nextPoll&&
-       (edge&&(land.moving||!vx&&!vy)||land.moving&&t-lastSend>=145&&t>=lastHitReply+105)){
-      if(edge)lastHitReply=0;
-      tick();
+    if(ping&&t-ping.received>2500)resetPing();
+    const urgent=edge&&(land.moving||!vx&&!vy);
+    if(!offline&&!document.hidden&&!attackBusy&&
+       (urgent&&t>=nextPoll-135||land.moving&&t>=Math.max(nextPoll,lastSend+145,lastHitSent+105))){
+      if(moveFlight&&moving){
+        lastSend=t;send('move');
+      }else if(!sending)tick(urgent);
     }
     camX=Math.round(actor.x-W/2);camY=Math.round(actor.y-H/2);
     q.fillStyle='#111422';q.fillRect(0,0,W,H);q.save();q.translate(-camX,-camY);
@@ -1204,7 +1261,8 @@
     art=api;root=document.createElement('div');root.id='ow';root.hidden=true;
     root.innerHTML=`<div id="owLoading" role="status" hidden>Открываем ворота…</div>
       <div id="owStage" hidden><canvas id="owScene"></canvas><canvas id="owLabels" style="position:absolute;inset:0;pointer-events:none"></canvas>
-      <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMap" data-do="map" aria-label="Карта"></button><button id="owMenu" data-do="menu">☰ Меню</button></div>
+      <div class="hudline"><button id="owHero" data-do="bag"></button><button id="owGauge" data-do="shop" hidden></button><button id="owMap" data-do="map" aria-label="Карта"></button>
+      <div class="owTools"><button id="owMenu" data-do="menu">☰ Меню</button><button id="owPing" data-do="ping">— мс</button></div></div>
       <div id="owLord" hidden><strong></strong><i></i><span></span></div>
       <button id="owGuide" data-do="journal"></button><div id="owArrival"></div><div class="pad" id="owPad"><i id="owKnob"></i></div><div class="spells" id="owSpells">${Array.from({length:5},(_,i)=>btn('attack','',i)).join('')}</div>
       <button id="owSwap" data-do="swap" aria-label="Сменить героя"></button><button id="owUse" data-do="use"></button></div>
@@ -1222,7 +1280,7 @@
     window.addEventListener('keyup',e=>{delete keys[actionFor(e.code)];});
     refreshHints();
     window.addEventListener('blur',stop);document.addEventListener('visibilitychange',()=>{
-      stop();if(document.hidden)unwatch();
+      stop();if(document.hidden){unwatch();resetPing();}
     });
     const pad=id('owPad');
     pad.onpointermove=e=>{

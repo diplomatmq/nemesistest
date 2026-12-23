@@ -205,13 +205,14 @@ def walk(p,dx,dy,seconds,home):
         p[k]=round(p[k],3)
 
 
-def inputs(p,steps,now,home):
+def inputs(p,steps,now,home,carry=None):
     """Packets carry durations and directions, never positions. Bound accumulated lag."""
     check(isinstance(steps,list) and len(steps)<=32)
     available=min(.55,max(0,now-p["tick"])+p.get("credit",0))
     p["tick"]=max(now,p["tick"])
     velocity=(0,0)
-    for step in steps:
+    # Both packets share one elapsed-time budget, including the credit cap.
+    for step in (carry + steps if carry else steps):
         check(isinstance(step,list) and len(step)==3)
         dx,dy,dt=step
         check(all(type(n) in (float,int) and -1<=n<=1 for n in step) and dt>0)

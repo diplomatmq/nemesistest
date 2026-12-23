@@ -55,12 +55,12 @@ window.worldField = (art,start) => {
     m.x=update.x;m.y=update.y;m.hp=update.hp;m.respawn=update.respawn;
     m.angry=update.angry;m.wind=update.wind;m.last=update.last;
   }
-  function mobStep(obj,m,at,received){
+  function mobStep(obj,m,at,received,now){
     if(at<=obj.updated)return;
     const elapsed=at-obj.updated,dx=m.x-obj.sx,dy=m.y-obj.sy;
     const chase=m.hp&&m.angry&&!m.spell&&!m.wind&&!(m.stun>at)&&elapsed>0&&elapsed<.5;
     const length=chase?Math.max(map.speed*elapsed,Math.hypot(dx,dy)):1;
-    Object.assign(obj,{updated:at,sx:m.x,sy:m.y,received,goal:{x:m.x,y:m.y},ahead:0,
+    Object.assign(obj,{updated:at,sx:m.x,sy:m.y,received,age:Math.max(0,now-at),goal:{x:m.x,y:m.y},ahead:0,
       vx:chase?dx/length:0,vy:chase?dy/length:0});
   }
   function motion(a,now=a.at,received=performance.now()){
@@ -70,7 +70,7 @@ window.worldField = (art,start) => {
       if(a.at<=obj.updated)return;
       obj.event=a;
       applyMob(obj.entity,a);
-      mobStep(obj,obj.entity,a.at,received);
+      mobStep(obj,obj.entity,a.at,received,now);
       return;
     }
     if(a.attack&&a.cast&&a.attack>(obj.attack||0)){
@@ -87,7 +87,7 @@ window.worldField = (art,start) => {
     Object.assign(obj,{at:a.at,sx:a.x,sy:a.y,vx,vy,face:a.face,received,
       age:Math.max(0,now-a.at),goal:{x:a.x,y:a.y},ahead:0});
   }
-  function accept(r,ahead){
+  function accept(r,ahead,now=r.now){
     if(r.map){
       if(map&&(r.map.bio!==map.bio||!!r.map.zones[0].interior!==!!map.zones[0].interior)&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
         veil=performance.now()+820;
@@ -116,13 +116,13 @@ window.worldField = (art,start) => {
       const old=tracks.get(id);
       const obj=old||{x:a.x,y:a.y};
       tracks.set(id,obj);
-      if(a.mark)motion(a,r.now,received);
+      if(a.mark)motion(a,now,received);
       else{
         // A delayed full response still owns personal flags (paid, mine).
         // A newer impact owns shared health and coordinates.
         obj.entity=a;
         if(obj.event?.at>r.now)applyMob(a,obj.event);
-        else{mobStep(obj,a,r.now,received);obj.event=null;}
+        else{mobStep(obj,a,r.now,received,now);obj.event=null;}
         if(Math.hypot(a.x-obj.x,a.y-obj.y)>85){obj.x=a.x;obj.y=a.y;}
       }
     }
@@ -155,7 +155,7 @@ window.worldField = (art,start) => {
       return v;
     }
     // A chase uses a short lead only. Freeze it on wind-up, stun or death.
-    const age=Math.max(0,lastFrame-v.received)/1000;
+    const age=v.age+Math.max(0,lastFrame-v.received)/1000;
     const ahead=Math.min(.115,age);
     if((v.vx||v.vy)&&ahead>v.ahead){
       step([v.vx,v.vy,ahead-v.ahead],v.goal);
